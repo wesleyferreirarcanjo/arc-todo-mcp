@@ -281,7 +281,14 @@ class CloudCreateAppInput(CallerTokenInput):
     server_id: str = Field(
         description="Target server UUID — build machines are refused"
     )
-    source: str = Field(default="image", description="image | compose")
+    source: str = Field(default="image", description="image | compose | service")
+    swarm_service: str | None = Field(
+        default=None,
+        description=(
+            "For source=service: the panel-managed Swarm service to release "
+            "images into, e.g. project_app"
+        ),
+    )
     image: str | None = Field(
         default=None, description="Image ref, e.g. ghcr.io/org/app:tag"
     )
@@ -297,6 +304,7 @@ class CloudUpdateAppInput(CallerTokenInput):
     app_id: str = Field(description="arc-cloud app UUID")
     name: str | None = None
     server_id: str | None = None
+    swarm_service: str | None = None
     image: str | None = None
     compose_yaml: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -373,8 +381,9 @@ async def cloud_list_apps(input: CloudListAppsInput) -> str:
     group="cloud",
     display_name="Create cloud app",
     description=(
-        "Create an arc-cloud application from a container image or a "
-        "compose file, with port, health check path, and HTTPS domains. "
+        "Create an arc-cloud application from a container image, a compose "
+        "file, or an existing panel-managed Swarm service to release into, "
+        "with port, health check path, and HTTPS domains. "
         "Build machines are refused as targets."
     ),
     sort_order=110,
@@ -393,6 +402,8 @@ async def cloud_create_app(input: CloudCreateAppInput) -> str:
         body["image"] = input.image
     if input.compose_yaml:
         body["composeYaml"] = input.compose_yaml
+    if input.swarm_service:
+        body["swarmService"] = input.swarm_service
     data = await _cloud("POST", "/cloud/apps", json_body=body)
     return arc_todo_client.format_result(data)
 
@@ -416,6 +427,7 @@ async def cloud_update_app(input: CloudUpdateAppInput) -> str:
             "serverId": input.server_id,
             "image": input.image,
             "composeYaml": input.compose_yaml,
+            "swarmService": input.swarm_service,
             "port": input.port,
             "healthPath": input.health_path,
             "domains": input.domains,

@@ -326,6 +326,25 @@ async def test_list_apps_and_create_image_app(monkeypatch, caller_auth):
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_create_service_app_sends_swarm_service(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    create_route = respx.post("http://api.test/cloud/apps").mock(
+        return_value=Response(201, json={"id": APP, "name": "api"})
+    )
+
+    await cloud_create_app(
+        CloudCreateAppInput(
+            name="api", server_id=SERVER, source="service", swarm_service="p_api"
+        )
+    )
+
+    body = json.loads(create_route.calls[0].request.content)
+    assert body["source"] == "service"
+    assert body["swarmService"] == "p_api"
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_env_roundtrip_masks_by_default_and_reveals_on_request(
     monkeypatch, caller_auth
 ):
