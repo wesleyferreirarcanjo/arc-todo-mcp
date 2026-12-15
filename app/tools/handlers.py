@@ -14,15 +14,17 @@ from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
     AddOrganizationMemberInput,
     AddTaskCommentInput,
-    CreateDesignBoardInput,
-    DeleteDesignBoardInput,
-    GetDesignBoardInput,
-    GetDesignSystemInput,
-    ListDesignBoardsInput,
+    ApplyDesignOpsInput,
+    CreateDesignInput,
+    CreateDesignPageInput,
+    DesignPageInput,
+    DesignProjectInput,
+    ReplyDesignCommentInput,
+    RenameDesignPageInput,
+    SaveDesignVersionInput,
+    UploadDesignImageInput,
     ListDesignCommentsInput,
     ResolveDesignCommentInput,
-    UpdateDesignBoardInput,
-    UpsertDesignSystemInput,
     CreateTaskBugFlagInput,
     GetTaskBugFlagInput,
     CreateOrganizationInput,
@@ -1273,193 +1275,237 @@ async def delete_project_wireframe(input: GetProjectWireframeInput) -> str:
     return '{"deleted": true}'
 
 
-def _design_system_path(organization_id: str, project_id: str) -> str:
-    return f"/organizations/{organization_id}/projects/{project_id}/design-system"
+NODE_CONTRACT = (
+    "Node contract: a page doc is {schema:1, nodes:[...]}. Every node needs id, type (board, rect, ellipse, text, image, group), name, x, y, w, h, rotation, opacity (0-1), visible, locked, fill ({color:#RRGGBB, opacity}|null), stroke ({color, width, style:solid|dashed}|null) and radius; on add the server fills missing base fields and ids. Only board and group hold children. Text needs text:{content, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, align, color, autoSize}; image needs image:{assetId, fit}. Writes need the page's current version and are rejected as a conflict if a person saved newer; a bad layer changes nothing."
+)
 
 
-def _design_board_path(organization_id: str, project_id: str, board_id: str) -> str:
-    return f"{_design_system_path(organization_id, project_id)}/boards/{board_id}"
+def _design_path(organization_id: str, project_id: str) -> str:
+    return f"/organizations/{organization_id}/projects/{project_id}/design"
 
 
-def _only_set(values: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in values.items() if v is not None}
+def _design_page_path(organization_id: str, project_id: str, page_id: str) -> str:
+    return f"{_design_path(organization_id, project_id)}/pages/{page_id}"
 
 
 @register_tool(
-    key="get_design_system",
-    group="design_system",
-    display_name="Get design system",
-    description="Fetch the project's Design system (title, breakpoints, tokens_css, base_css) or null when none exists.",
+    key="get_design",
+    group="design",
+    display_name="Get design",
+    description="Fetch the project's Design (title) or null when none exists.",
     sort_order=200,
-    input_model=GetDesignSystemInput,
+    input_model=DesignProjectInput,
 )
-async def get_design_system(input: GetDesignSystemInput) -> str:
+async def get_design(input: DesignProjectInput) -> str:
     data = await arc_todo_client.request(
-        "GET", _design_system_path(input.organization_id, input.project_id)
+        "GET", _design_path(input.organization_id, input.project_id)
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="upsert_design_system",
-    group="design_system",
-    display_name="Upsert design system",
-    description="Create or update the project's Design system: title, breakpoints (1-8 widths, 240-3840), shared tokens_css and base_css.",
+    key="create_design",
+    group="design",
+    display_name="Create design",
+    description="Create the project's Design (with its Components page) or rename it; safe to call when it already exists.",
     sort_order=201,
-    input_model=UpsertDesignSystemInput,
+    input_model=CreateDesignInput,
 )
-async def upsert_design_system(input: UpsertDesignSystemInput) -> str:
-    body = _only_set(
-        {
-            "title": input.title,
-            "breakpoints": input.breakpoints,
-            "tokens_css": input.tokens_css,
-            "base_css": input.base_css,
-        }
-    )
+async def create_design(input: CreateDesignInput) -> str:
+    body = {"title": input.title} if input.title is not None else {}
     data = await arc_todo_client.request(
         "PUT",
-        _design_system_path(input.organization_id, input.project_id),
+        _design_path(input.organization_id, input.project_id),
         json_body=body,
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="list_design_boards",
-    group="design_system",
-    display_name="List design boards",
-    description="List component and page boards of the Design system (omits html); optional kind filter.",
+    key="list_design_pages",
+    group="design",
+    display_name="List design pages",
+    description="List the Design's pages (id, name, kind, version) without their content.",
     sort_order=202,
-    input_model=ListDesignBoardsInput,
+    input_model=DesignProjectInput,
 )
-async def list_design_boards(input: ListDesignBoardsInput) -> str:
+async def list_design_pages(input: DesignProjectInput) -> str:
     data = await arc_todo_client.request(
-        "GET", f"{_design_system_path(input.organization_id, input.project_id)}/boards"
+        "GET", f"{_design_path(input.organization_id, input.project_id)}/pages"
     )
-    if input.kind is not None and isinstance(data, list):
-        data = [b for b in data if b.get("kind") == input.kind]
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="get_design_board",
-    group="design_system",
-    display_name="Get design board",
-    description="Fetch one design board including its html. Component boards hold <template data-variant=\"...\">; pages use <arc-c name=\"<slug>\" variant=\"...\"></arc-c> and link with href=\"#page-<slug>\".",
+    key="get_design_page",
+    group="design",
+    display_name="Get design page",
+    description="Fetch one page with its element tree (doc) and current version. " + NODE_CONTRACT,
     sort_order=203,
-    input_model=GetDesignBoardInput,
+    input_model=DesignPageInput,
 )
-async def get_design_board(input: GetDesignBoardInput) -> str:
+async def get_design_page(input: DesignPageInput) -> str:
     data = await arc_todo_client.request(
         "GET",
-        _design_board_path(input.organization_id, input.project_id, input.board_id),
+        _design_page_path(input.organization_id, input.project_id, input.page_id),
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="create_design_board",
-    group="design_system",
-    display_name="Create design board",
-    description="Create a component or page board. Components hold <template data-variant=\"...\"> blocks; pages reference them with <arc-c name=\"<slug>\" variant=\"...\"></arc-c> and link with href=\"#page-<slug>\". Pages need status live|planned.",
+    key="create_design_page",
+    group="design",
+    display_name="Create design page",
+    description="Create an empty screen page in the Design; returns its id, version and doc.",
     sort_order=204,
-    input_model=CreateDesignBoardInput,
+    input_model=CreateDesignPageInput,
 )
-async def create_design_board(input: CreateDesignBoardInput) -> str:
-    body = _only_set(
-        {
-            "kind": input.kind,
-            "name": input.name,
-            "slug": input.slug,
-            "html": input.html,
-            "sort_order": input.sort_order,
-            "status": input.status,
-            "task_id": input.task_id,
-        }
-    )
+async def create_design_page(input: CreateDesignPageInput) -> str:
     data = await arc_todo_client.request(
         "POST",
-        f"{_design_system_path(input.organization_id, input.project_id)}/boards",
-        json_body=body,
+        f"{_design_path(input.organization_id, input.project_id)}/pages",
+        json_body={"name": input.name},
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="update_design_board",
-    group="design_system",
-    display_name="Update design board",
-    description="Update a design board (only provided fields are sent). Updating html keeps the previous version in History. Markup: <template data-variant> in components, <arc-c name variant> and href=\"#page-<slug>\" in pages.",
+    key="rename_design_page",
+    group="design",
+    display_name="Rename design page",
+    description="Rename a Design page.",
     sort_order=205,
-    input_model=UpdateDesignBoardInput,
+    input_model=RenameDesignPageInput,
 )
-async def update_design_board(input: UpdateDesignBoardInput) -> str:
-    body = _only_set(
-        {
-            "name": input.name,
-            "slug": input.slug,
-            "html": input.html,
-            "sort_order": input.sort_order,
-            "status": input.status,
-            "task_id": input.task_id,
-        }
-    )
+async def rename_design_page(input: RenameDesignPageInput) -> str:
     data = await arc_todo_client.request(
         "PATCH",
-        _design_board_path(input.organization_id, input.project_id, input.board_id),
-        json_body=body,
+        _design_page_path(input.organization_id, input.project_id, input.page_id),
+        json_body={"name": input.name},
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
-    key="delete_design_board",
-    group="design_system",
-    display_name="Delete design board",
-    description="Delete a design board with its history and comments.",
+    key="apply_design_ops",
+    group="design",
+    display_name="Apply design operations",
+    description="Add, update, move or delete layers on a page in one all-or-nothing batch; returns the new version and created layer ids. " + NODE_CONTRACT,
     sort_order=206,
-    input_model=DeleteDesignBoardInput,
+    input_model=ApplyDesignOpsInput,
 )
-async def delete_design_board(input: DeleteDesignBoardInput) -> str:
-    await arc_todo_client.request(
-        "DELETE",
-        _design_board_path(input.organization_id, input.project_id, input.board_id),
+async def apply_design_ops(input: ApplyDesignOpsInput) -> str:
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_page_path(input.organization_id, input.project_id, input.page_id)}/ops",
+        json_body={"base_version": input.base_version, "ops": input.ops},
     )
-    return '{"deleted": true}'
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="list_design_components",
+    group="design",
+    display_name="List design components",
+    description="List the Design's components (main component ids and names) to place copies of them with apply_design_ops.",
+    sort_order=207,
+    input_model=DesignProjectInput,
+)
+async def list_design_components(input: DesignProjectInput) -> str:
+    data = await arc_todo_client.request(
+        "GET", f"{_design_path(input.organization_id, input.project_id)}/components"
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="upload_design_image",
+    group="design",
+    display_name="Upload design image",
+    description="Upload a PNG, JPEG, WebP or GIF (base64, 20 MB max); returns the asset id to use as image.assetId in an image layer.",
+    sort_order=208,
+    input_model=UploadDesignImageInput,
+)
+async def upload_design_image(input: UploadDesignImageInput) -> str:
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_path(input.organization_id, input.project_id)}/assets/base64",
+        json_body={
+            "filename": input.filename,
+            "mime": input.mime,
+            "data_base64": input.data_base64,
+        },
+    )
+    return arc_todo_client.format_result(data)
 
 
 @register_tool(
     key="list_design_comments",
-    group="design_system",
+    group="design",
     display_name="List design comments",
-    description="List pinned design comments (board, breakpoint, position, body); defaults to open ones, optionally for one board.",
-    sort_order=207,
+    description="List pinned comment threads (board, position, body, replies); defaults to open ones, optionally for one page.",
+    sort_order=209,
     input_model=ListDesignCommentsInput,
 )
 async def list_design_comments(input: ListDesignCommentsInput) -> str:
-    params = _only_set({"boardId": input.board_id, "status": input.status})
+    params = {"status": input.status}
+    if input.page_id is not None:
+        params["pageId"] = input.page_id
     data = await arc_todo_client.request(
         "GET",
-        f"{_design_system_path(input.organization_id, input.project_id)}/comments",
+        f"{_design_path(input.organization_id, input.project_id)}/comments",
         params=params,
     )
     return arc_todo_client.format_result(data)
 
 
 @register_tool(
+    key="reply_design_comment",
+    group="design",
+    display_name="Reply to design comment",
+    description="Reply on a comment thread.",
+    sort_order=210,
+    input_model=ReplyDesignCommentInput,
+)
+async def reply_design_comment(input: ReplyDesignCommentInput) -> str:
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_path(input.organization_id, input.project_id)}/comments/{input.comment_id}/replies",
+        json_body={"body": input.body},
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
     key="resolve_design_comment",
-    group="design_system",
+    group="design",
     display_name="Resolve design comment",
-    description="Resolve a pinned design comment with a required reply (resolution_note) shown on the comment.",
-    sort_order=208,
+    description="Resolve a comment thread: posts the required note as a reply, then marks the thread resolved.",
+    sort_order=211,
     input_model=ResolveDesignCommentInput,
 )
 async def resolve_design_comment(input: ResolveDesignCommentInput) -> str:
+    base = f"{_design_path(input.organization_id, input.project_id)}/comments/{input.comment_id}"
+    await arc_todo_client.request("POST", f"{base}/replies", json_body={"body": input.note})
     data = await arc_todo_client.request(
-        "PATCH",
-        f"{_design_system_path(input.organization_id, input.project_id)}/comments/{input.comment_id}",
-        json_body={"status": "resolved", "resolution_note": input.resolution_note},
+        "PATCH", base, json_body={"status": "resolved"}
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="save_design_version",
+    group="design",
+    display_name="Save design version",
+    description="Save a named version of a page's current content in its History (call before a large rewrite).",
+    sort_order=212,
+    input_model=SaveDesignVersionInput,
+)
+async def save_design_version(input: SaveDesignVersionInput) -> str:
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_page_path(input.organization_id, input.project_id, input.page_id)}/versions",
+        json_body={"name": input.name, "auto": False},
     )
     return arc_todo_client.format_result(data)
 
