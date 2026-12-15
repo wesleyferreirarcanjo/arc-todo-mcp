@@ -561,83 +561,75 @@ class UpdateProjectWireframeInput(GetProjectWireframeInput):
     )
 
 
-class GetDesignSystemInput(CallerTokenInput):
+class DesignProjectInput(CallerTokenInput):
     organization_id: str = Field(description="Organization UUID")
     project_id: str = Field(description="Project UUID")
 
 
-class UpsertDesignSystemInput(GetDesignSystemInput):
+class CreateDesignInput(DesignProjectInput):
     title: str | None = Field(
-        default=None, description="Design system title (defaults to the project name on create)"
-    )
-    breakpoints: list[int] | None = Field(
-        default=None,
-        description="1-8 viewport widths in px, each 240-3840 (default 375/768/1280/1440)",
-    )
-    tokens_css: str | None = Field(
-        default=None, description="Shared token CSS (custom properties) injected into every board"
-    )
-    base_css: str | None = Field(
-        default=None, description="Shared base CSS injected into every board"
+        default=None, description="Design title (defaults to the project name)"
     )
 
 
-class ListDesignBoardsInput(GetDesignSystemInput):
-    kind: Literal["component", "page"] | None = Field(
-        default=None, description="Only return boards of this kind"
+class DesignPageInput(DesignProjectInput):
+    page_id: str = Field(description="Design page UUID")
+
+
+class CreateDesignPageInput(DesignProjectInput):
+    name: str = Field(description="Page name, e.g. Pricing")
+
+
+class RenameDesignPageInput(DesignPageInput):
+    name: str = Field(description="New page name")
+
+
+class ApplyDesignOpsInput(DesignPageInput):
+    base_version: int = Field(
+        ge=1, description="The page version you read; a stale value is rejected with a conflict"
+    )
+    ops: list[dict[str, Any]] = Field(
+        min_length=1,
+        description=(
+            "Ordered operations, applied all-or-nothing: "
+            "{op:'add', parent_id: id|null, index?, node}, {op:'update', id, patch}, "
+            "{op:'move', id, parent_id: id|null, index}, {op:'delete', id}."
+        ),
     )
 
 
-class GetDesignBoardInput(GetDesignSystemInput):
-    board_id: str = Field(description="Design board UUID")
+class UploadDesignImageInput(DesignProjectInput):
+    filename: str = Field(description="File name, e.g. hero.png")
+    mime: str = Field(description="image/png, image/jpeg, image/webp or image/gif")
+    data_base64: str = Field(description="Image bytes, base64 encoded (20 MB max)")
 
 
-class DeleteDesignBoardInput(GetDesignBoardInput):
-    pass
-
-
-class CreateDesignBoardInput(GetDesignSystemInput):
-    kind: Literal["component", "page"] = Field(description="Board kind")
-    name: str = Field(description="Board display name")
-    slug: str = Field(description="Unique slug, ^[a-z0-9-]{1,64}$")
-    html: str | None = Field(default=None, description="Board HTML")
-    sort_order: int | None = Field(default=None, description="Sort order")
-    status: Literal["live", "planned"] | None = Field(
-        default=None, description="Required for pages (live|planned); omit for components"
-    )
-    task_id: str | None = Field(default=None, description="Optional linked Arc Todo task UUID")
-
-
-class UpdateDesignBoardInput(GetDesignBoardInput):
-    name: str | None = Field(default=None, description="New display name")
-    slug: str | None = Field(default=None, description="New slug, ^[a-z0-9-]{1,64}$")
-    html: str | None = Field(
-        default=None, description="New board HTML (the previous version is kept in History)"
-    )
-    sort_order: int | None = Field(default=None, description="New sort order")
-    status: Literal["live", "planned"] | None = Field(
-        default=None, description="New status (pages only)"
-    )
-    task_id: str | None = Field(default=None, description="Linked Arc Todo task UUID")
-
-
-class ListDesignCommentsInput(GetDesignSystemInput):
-    board_id: str | None = Field(default=None, description="Only comments on this board")
+class ListDesignCommentsInput(DesignProjectInput):
+    page_id: str | None = Field(default=None, description="Only comments on this page")
     status: Literal["open", "resolved"] = Field(
-        default="open", description="Comment status filter (default open)"
+        default="open", description="Thread status filter (default open)"
     )
 
 
-class ResolveDesignCommentInput(GetDesignSystemInput):
-    comment_id: str = Field(description="Design comment UUID")
-    resolution_note: str = Field(description="Reply shown on the resolved comment (required)")
+class ReplyDesignCommentInput(DesignProjectInput):
+    comment_id: str = Field(description="Design comment UUID (first comment of the thread)")
+    body: str = Field(description="Reply text")
 
-    @field_validator("resolution_note")
+
+class ResolveDesignCommentInput(DesignProjectInput):
+    comment_id: str = Field(description="Design comment UUID (first comment of the thread)")
+    note: str = Field(description="Reply posted on the thread before it is resolved (required)")
+
+    @field_validator("note")
     @classmethod
     def _note_not_blank(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("resolution_note must not be blank")
+            raise ValueError("note must not be blank")
         return value
+
+
+class SaveDesignVersionInput(DesignPageInput):
+    name: str = Field(description="Version name, e.g. Before agent")
 
 
 class GetNameSessionInput(CallerTokenInput):
