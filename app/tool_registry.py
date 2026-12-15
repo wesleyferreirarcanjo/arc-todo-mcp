@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Coroutine
+from typing import Any, Callable, Coroutine, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 @dataclass(frozen=True)
@@ -559,6 +559,85 @@ class UpdateProjectWireframeInput(GetProjectWireframeInput):
         default=None,
         description="HTML document (inline CSS/JS; may contain several #page- sections)",
     )
+
+
+class GetDesignSystemInput(CallerTokenInput):
+    organization_id: str = Field(description="Organization UUID")
+    project_id: str = Field(description="Project UUID")
+
+
+class UpsertDesignSystemInput(GetDesignSystemInput):
+    title: str | None = Field(
+        default=None, description="Design system title (defaults to the project name on create)"
+    )
+    breakpoints: list[int] | None = Field(
+        default=None,
+        description="1-8 viewport widths in px, each 240-3840 (default 375/768/1280/1440)",
+    )
+    tokens_css: str | None = Field(
+        default=None, description="Shared token CSS (custom properties) injected into every board"
+    )
+    base_css: str | None = Field(
+        default=None, description="Shared base CSS injected into every board"
+    )
+
+
+class ListDesignBoardsInput(GetDesignSystemInput):
+    kind: Literal["component", "page"] | None = Field(
+        default=None, description="Only return boards of this kind"
+    )
+
+
+class GetDesignBoardInput(GetDesignSystemInput):
+    board_id: str = Field(description="Design board UUID")
+
+
+class DeleteDesignBoardInput(GetDesignBoardInput):
+    pass
+
+
+class CreateDesignBoardInput(GetDesignSystemInput):
+    kind: Literal["component", "page"] = Field(description="Board kind")
+    name: str = Field(description="Board display name")
+    slug: str = Field(description="Unique slug, ^[a-z0-9-]{1,64}$")
+    html: str | None = Field(default=None, description="Board HTML")
+    sort_order: int | None = Field(default=None, description="Sort order")
+    status: Literal["live", "planned"] | None = Field(
+        default=None, description="Required for pages (live|planned); omit for components"
+    )
+    task_id: str | None = Field(default=None, description="Optional linked Arc Todo task UUID")
+
+
+class UpdateDesignBoardInput(GetDesignBoardInput):
+    name: str | None = Field(default=None, description="New display name")
+    slug: str | None = Field(default=None, description="New slug, ^[a-z0-9-]{1,64}$")
+    html: str | None = Field(
+        default=None, description="New board HTML (the previous version is kept in History)"
+    )
+    sort_order: int | None = Field(default=None, description="New sort order")
+    status: Literal["live", "planned"] | None = Field(
+        default=None, description="New status (pages only)"
+    )
+    task_id: str | None = Field(default=None, description="Linked Arc Todo task UUID")
+
+
+class ListDesignCommentsInput(GetDesignSystemInput):
+    board_id: str | None = Field(default=None, description="Only comments on this board")
+    status: Literal["open", "resolved"] = Field(
+        default="open", description="Comment status filter (default open)"
+    )
+
+
+class ResolveDesignCommentInput(GetDesignSystemInput):
+    comment_id: str = Field(description="Design comment UUID")
+    resolution_note: str = Field(description="Reply shown on the resolved comment (required)")
+
+    @field_validator("resolution_note")
+    @classmethod
+    def _note_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("resolution_note must not be blank")
+        return value
 
 
 class GetNameSessionInput(CallerTokenInput):

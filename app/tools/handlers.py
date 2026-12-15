@@ -14,6 +14,15 @@ from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
     AddOrganizationMemberInput,
     AddTaskCommentInput,
+    CreateDesignBoardInput,
+    DeleteDesignBoardInput,
+    GetDesignBoardInput,
+    GetDesignSystemInput,
+    ListDesignBoardsInput,
+    ListDesignCommentsInput,
+    ResolveDesignCommentInput,
+    UpdateDesignBoardInput,
+    UpsertDesignSystemInput,
     CreateTaskBugFlagInput,
     GetTaskBugFlagInput,
     CreateOrganizationInput,
@@ -1262,6 +1271,197 @@ async def delete_project_wireframe(input: GetProjectWireframeInput) -> str:
         ),
     )
     return '{"deleted": true}'
+
+
+def _design_system_path(organization_id: str, project_id: str) -> str:
+    return f"/organizations/{organization_id}/projects/{project_id}/design-system"
+
+
+def _design_board_path(organization_id: str, project_id: str, board_id: str) -> str:
+    return f"{_design_system_path(organization_id, project_id)}/boards/{board_id}"
+
+
+def _only_set(values: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in values.items() if v is not None}
+
+
+@register_tool(
+    key="get_design_system",
+    group="design_system",
+    display_name="Get design system",
+    description="Fetch the project's Design system (title, breakpoints, tokens_css, base_css) or null when none exists.",
+    sort_order=200,
+    input_model=GetDesignSystemInput,
+)
+async def get_design_system(input: GetDesignSystemInput) -> str:
+    data = await arc_todo_client.request(
+        "GET", _design_system_path(input.organization_id, input.project_id)
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="upsert_design_system",
+    group="design_system",
+    display_name="Upsert design system",
+    description="Create or update the project's Design system: title, breakpoints (1-8 widths, 240-3840), shared tokens_css and base_css.",
+    sort_order=201,
+    input_model=UpsertDesignSystemInput,
+)
+async def upsert_design_system(input: UpsertDesignSystemInput) -> str:
+    body = _only_set(
+        {
+            "title": input.title,
+            "breakpoints": input.breakpoints,
+            "tokens_css": input.tokens_css,
+            "base_css": input.base_css,
+        }
+    )
+    data = await arc_todo_client.request(
+        "PUT",
+        _design_system_path(input.organization_id, input.project_id),
+        json_body=body,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="list_design_boards",
+    group="design_system",
+    display_name="List design boards",
+    description="List component and page boards of the Design system (omits html); optional kind filter.",
+    sort_order=202,
+    input_model=ListDesignBoardsInput,
+)
+async def list_design_boards(input: ListDesignBoardsInput) -> str:
+    data = await arc_todo_client.request(
+        "GET", f"{_design_system_path(input.organization_id, input.project_id)}/boards"
+    )
+    if input.kind is not None and isinstance(data, list):
+        data = [b for b in data if b.get("kind") == input.kind]
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="get_design_board",
+    group="design_system",
+    display_name="Get design board",
+    description="Fetch one design board including its html. Component boards hold <template data-variant=\"...\">; pages use <arc-c name=\"<slug>\" variant=\"...\"></arc-c> and link with href=\"#page-<slug>\".",
+    sort_order=203,
+    input_model=GetDesignBoardInput,
+)
+async def get_design_board(input: GetDesignBoardInput) -> str:
+    data = await arc_todo_client.request(
+        "GET",
+        _design_board_path(input.organization_id, input.project_id, input.board_id),
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="create_design_board",
+    group="design_system",
+    display_name="Create design board",
+    description="Create a component or page board. Components hold <template data-variant=\"...\"> blocks; pages reference them with <arc-c name=\"<slug>\" variant=\"...\"></arc-c> and link with href=\"#page-<slug>\". Pages need status live|planned.",
+    sort_order=204,
+    input_model=CreateDesignBoardInput,
+)
+async def create_design_board(input: CreateDesignBoardInput) -> str:
+    body = _only_set(
+        {
+            "kind": input.kind,
+            "name": input.name,
+            "slug": input.slug,
+            "html": input.html,
+            "sort_order": input.sort_order,
+            "status": input.status,
+            "task_id": input.task_id,
+        }
+    )
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_system_path(input.organization_id, input.project_id)}/boards",
+        json_body=body,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="update_design_board",
+    group="design_system",
+    display_name="Update design board",
+    description="Update a design board (only provided fields are sent). Updating html keeps the previous version in History. Markup: <template data-variant> in components, <arc-c name variant> and href=\"#page-<slug>\" in pages.",
+    sort_order=205,
+    input_model=UpdateDesignBoardInput,
+)
+async def update_design_board(input: UpdateDesignBoardInput) -> str:
+    body = _only_set(
+        {
+            "name": input.name,
+            "slug": input.slug,
+            "html": input.html,
+            "sort_order": input.sort_order,
+            "status": input.status,
+            "task_id": input.task_id,
+        }
+    )
+    data = await arc_todo_client.request(
+        "PATCH",
+        _design_board_path(input.organization_id, input.project_id, input.board_id),
+        json_body=body,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="delete_design_board",
+    group="design_system",
+    display_name="Delete design board",
+    description="Delete a design board with its history and comments.",
+    sort_order=206,
+    input_model=DeleteDesignBoardInput,
+)
+async def delete_design_board(input: DeleteDesignBoardInput) -> str:
+    await arc_todo_client.request(
+        "DELETE",
+        _design_board_path(input.organization_id, input.project_id, input.board_id),
+    )
+    return '{"deleted": true}'
+
+
+@register_tool(
+    key="list_design_comments",
+    group="design_system",
+    display_name="List design comments",
+    description="List pinned design comments (board, breakpoint, position, body); defaults to open ones, optionally for one board.",
+    sort_order=207,
+    input_model=ListDesignCommentsInput,
+)
+async def list_design_comments(input: ListDesignCommentsInput) -> str:
+    params = _only_set({"boardId": input.board_id, "status": input.status})
+    data = await arc_todo_client.request(
+        "GET",
+        f"{_design_system_path(input.organization_id, input.project_id)}/comments",
+        params=params,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="resolve_design_comment",
+    group="design_system",
+    display_name="Resolve design comment",
+    description="Resolve a pinned design comment with a required reply (resolution_note) shown on the comment.",
+    sort_order=208,
+    input_model=ResolveDesignCommentInput,
+)
+async def resolve_design_comment(input: ResolveDesignCommentInput) -> str:
+    data = await arc_todo_client.request(
+        "PATCH",
+        f"{_design_system_path(input.organization_id, input.project_id)}/comments/{input.comment_id}",
+        json_body={"status": "resolved", "resolution_note": input.resolution_note},
+    )
+    return arc_todo_client.format_result(data)
 
 
 def _name_sessions_collection_path() -> str:
