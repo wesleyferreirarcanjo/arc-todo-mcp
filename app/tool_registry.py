@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Coroutine, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 @dataclass(frozen=True)
@@ -541,8 +541,42 @@ class ListProjectWireframesInput(CallerTokenInput):
     project_id: str = Field(description="Project UUID")
 
 
-class GetProjectWireframeInput(ListProjectWireframesInput):
+class ProjectWireframeScopeInput(ListProjectWireframesInput):
     wireframe_id: str = Field(description="Project wireframe UUID")
+
+
+class GetProjectWireframeInput(ProjectWireframeScopeInput):
+    include: Literal["outline", "slice"] | None = Field(
+        default=None,
+        description=(
+            "outline: title, revision, length, screen ids and block names. "
+            "slice: a bounded excerpt. Omit for the full HTML document."
+        ),
+    )
+    q: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        description="slice only: literal text to find",
+    )
+    start: int | None = Field(
+        default=None,
+        ge=0,
+        description="slice only: offset to read or search from (the previous next)",
+    )
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=4096,
+        description="slice only: excerpt size in characters (default 1200)",
+    )
+
+    @model_validator(mode="after")
+    def _slice_options(self):
+        extras = (self.q, self.start, self.limit)
+        if self.include != "slice" and any(v is not None for v in extras):
+            raise ValueError("q, start and limit require include=slice")
+        return self
 
 
 class CreateProjectWireframeInput(ListProjectWireframesInput):
@@ -553,17 +587,60 @@ class CreateProjectWireframeInput(ListProjectWireframesInput):
     )
 
 
-class UpdateProjectWireframeInput(GetProjectWireframeInput):
+class WireframeEdit(BaseModel):
+    before: str = Field(
+        min_length=1, description="Literal text that occurs exactly once in the HTML"
+    )
+    after: str = Field(description="Replacement text")
+
+
+class UpdateProjectWireframeInput(ProjectWireframeScopeInput):
     title: str | None = Field(default=None, description="New wireframe title")
     html: str | None = Field(
         default=None,
         description="HTML document (inline CSS/JS; may contain several #page- sections)",
     )
+    base_revision: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="Revision from an outline or slice read; required with edits",
+    )
+    edits: list[WireframeEdit] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50,
+        description="Small replacements applied all-or-nothing. Cannot be sent with html.",
+    )
+
+    @model_validator(mode="after")
+    def _edit_shape(self):
+        if self.edits is not None and (self.html is not None or not self.base_revision):
+            raise ValueError("edits require base_revision and cannot be sent with html")
+        return self
 
 
 class DesignProjectInput(CallerTokenInput):
     organization_id: str = Field(description="Organization UUID")
     project_id: str = Field(description="Project UUID")
+
+
+class ListDesignComponentsInput(DesignProjectInput):
+    include: Literal["summary"] | None = Field(
+        default=None,
+        description="summary: ids, paths, names and change stamps of active components, without trees",
+    )
+    ids: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50,
+        description="Return only these components, with their trees",
+    )
+
+    @model_validator(mode="after")
+    def _one_projection(self):
+        if self.include and self.ids:
+            raise ValueError("use include or ids, not both")
+        return self
 
 
 class CreateDesignInput(DesignProjectInput):
