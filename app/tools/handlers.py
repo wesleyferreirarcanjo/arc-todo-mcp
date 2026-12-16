@@ -44,7 +44,9 @@ from app.tool_registry import (
     ListOrganizationActivityInput,
     ListOrganizationMembersInput,
     ListProjectDiagramsInput,
+    ListDesignComponentsInput,
     ListProjectWireframesInput,
+    ProjectWireframeScopeInput,
     CallerTokenInput,
     GetNameSessionInput,
     UpdateNameSessionInput,
@@ -1196,16 +1198,30 @@ async def list_project_wireframes(input: ListProjectWireframesInput) -> str:
     key="get_project_wireframe",
     group="wireframes",
     display_name="Get project wireframe",
-    description="Fetch one project wireframe including the HTML document.",
+    description=(
+        "Read a project wireframe. For edits use include=outline, then include=slice "
+        "with q; neither returns the HTML document. Without include, returns the full HTML."
+    ),
     sort_order=61,
     input_model=GetProjectWireframeInput,
 )
 async def get_project_wireframe(input: GetProjectWireframeInput) -> str:
+    params = {
+        k: v
+        for k, v in {
+            "include": input.include,
+            "q": input.q,
+            "start": input.start,
+            "limit": input.limit,
+        }.items()
+        if v is not None
+    }
     data = await arc_todo_client.request(
         "GET",
         _wireframe_path(
             input.organization_id, input.project_id, input.wireframe_id
         ),
+        params=params or None,
     )
     return arc_todo_client.format_result(data)
 
@@ -1234,7 +1250,11 @@ async def create_project_wireframe(input: CreateProjectWireframeInput) -> str:
     key="update_project_wireframe",
     group="wireframes",
     display_name="Update project wireframe",
-    description="Update a project wireframe title and/or HTML document.",
+    description=(
+        "Update a project wireframe. Prefer base_revision + edits for changes: the reply "
+        "is only id, revision, changed and length. A conflict means someone saved first: "
+        "read again and retry, never overwrite with html."
+    ),
     sort_order=63,
     input_model=UpdateProjectWireframeInput,
 )
@@ -1244,6 +1264,10 @@ async def update_project_wireframe(input: UpdateProjectWireframeInput) -> str:
         for k, v in {
             "title": input.title,
             "html": input.html,
+            "base_revision": input.base_revision,
+            "edits": (
+                [edit.model_dump() for edit in input.edits] if input.edits else None
+            ),
         }.items()
         if v is not None
     }
@@ -1263,9 +1287,9 @@ async def update_project_wireframe(input: UpdateProjectWireframeInput) -> str:
     display_name="Delete project wireframe",
     description="Delete a project HTML wireframe.",
     sort_order=64,
-    input_model=GetProjectWireframeInput,
+    input_model=ProjectWireframeScopeInput,
 )
-async def delete_project_wireframe(input: GetProjectWireframeInput) -> str:
+async def delete_project_wireframe(input: ProjectWireframeScopeInput) -> str:
     await arc_todo_client.request(
         "DELETE",
         _wireframe_path(
@@ -1407,14 +1431,27 @@ async def apply_design_ops(input: ApplyDesignOpsInput) -> str:
     key="list_design_components",
     group="design",
     display_name="List design components",
-    description="List the Design's components (main component ids and names) to place copies of them with apply_design_ops.",
+    description="List the Design's components (main component ids and names) to place copies of them with apply_design_ops. Use include=summary to browse, then ids for the trees you need.",
     sort_order=207,
-    input_model=DesignProjectInput,
+    input_model=ListDesignComponentsInput,
 )
-async def list_design_components(input: DesignProjectInput) -> str:
+async def list_design_components(input: ListDesignComponentsInput) -> str:
+    params: dict[str, Any] = {}
+    if input.include:
+        params["include"] = input.include
+    if input.ids:
+        params["ids"] = ",".join(input.ids)
     data = await arc_todo_client.request(
-        "GET", f"{_design_path(input.organization_id, input.project_id)}/components"
+        "GET",
+        f"{_design_path(input.organization_id, input.project_id)}/components",
+        params=params or None,
     )
+    if input.ids:
+        found = {row["id"] for row in data}
+        data = {
+            "components": data,
+            "missing_ids": [i for i in input.ids if i.lower() not in found],
+        }
     return arc_todo_client.format_result(data)
 
 

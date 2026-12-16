@@ -12,6 +12,7 @@ from app.tool_registry import (
     DesignPageInput,
     DesignProjectInput,
     ListDesignCommentsInput,
+    ListDesignComponentsInput,
     ReplyDesignCommentInput,
     ResolveDesignCommentInput,
     SaveDesignVersionInput,
@@ -62,7 +63,7 @@ async def test_reads_hit_the_right_paths(monkeypatch, caller_auth):
     comps = respx.get(f"{BASE}/components").mock(return_value=Response(200, json=[]))
     await list_design_pages(DesignProjectInput(**IDS))
     await get_design_page(DesignPageInput(**IDS, page_id=PAGE))
-    await list_design_components(DesignProjectInput(**IDS))
+    await list_design_components(ListDesignComponentsInput(**IDS))
     assert pages.called and page.called and comps.called
 
 
@@ -142,3 +143,21 @@ async def test_resolve_posts_reply_then_patches(monkeypatch, caller_auth):
 def test_resolve_rejects_blank_note():
     with pytest.raises(ValueError):
         ResolveDesignCommentInput(**IDS, comment_id=COMMENT, note="   ")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_component_projections(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    route = respx.get(f"{BASE}/components").mock(
+        return_value=Response(200, json=[{"id": PAGE}])
+    )
+    await list_design_components(ListDesignComponentsInput(**IDS, include="summary"))
+    assert dict(route.calls.last.request.url.params) == {"include": "summary"}
+    out = json.loads(
+        await list_design_components(
+            ListDesignComponentsInput(**IDS, ids=[PAGE, COMMENT])
+        )
+    )
+    assert route.calls.last.request.url.params["ids"] == f"{PAGE},{COMMENT}"
+    assert out["missing_ids"] == [COMMENT]
