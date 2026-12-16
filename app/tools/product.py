@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import resolve_board_scope
@@ -35,7 +35,14 @@ class ProductProjectInput(CallerTokenInput):
     )
 
 
+MAP_ID_FIELD = Field(
+    pattern=r"^[a-z0-9][a-z0-9-]{0,62}$",
+    description="Product map id inside the project (e.g. cloud). list_project_product_maps lists them.",
+)
+
+
 class GetProjectProductInput(ProductProjectInput):
+    map_id: str = MAP_ID_FIELD
     q: str | None = Field(
         default=None,
         max_length=200,
@@ -64,11 +71,18 @@ class GetProjectProductInput(ProductProjectInput):
 
 
 class UpdateProjectProductInput(ProductProjectInput):
+    map_id: str = MAP_ID_FIELD
     base_revision: int = Field(
-        ge=0, description="revision from your last read (0 for an empty Product)."
+        ge=0, description="revision of this map from your last read (0 for a new map)."
+    )
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=80,
+        description="Map display name. Required to create a map; renames an existing one.",
     )
     upserts: list[dict[str, Any]] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=100,
         description=(
             "Complete changed records {id, kind, parentId, title, summary, links, body}. "
@@ -76,8 +90,18 @@ class UpdateProjectProductInput(ProductProjectInput):
         ),
     )
 
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "UpdateProjectProductInput":
+        if not self.upserts and self.name is None:
+            raise ValueError("Send upserts, a name, or both.")
+        return self
 
-async def _product_path(input: ProductProjectInput) -> str:
+
+class DeleteProjectProductMapInput(ProductProjectInput):
+    map_id: str = MAP_ID_FIELD
+
+
+async def _products_path(input: ProductProjectInput) -> str:
     org_id, project_id = await resolve_board_scope(
         arc_todo_client,
         organization_id=input.organization_id,
@@ -86,7 +110,23 @@ async def _product_path(input: ProductProjectInput) -> str:
         use_last=True,
         required=True,
     )
-    return f"/organizations/{org_id}/projects/{project_id}/product"
+    return f"/organizations/{org_id}/projects/{project_id}/products"
+
+
+@register_tool(
+    key="list_project_product_maps",
+    group="product",
+    display_name="List project Product maps",
+    description=(
+        "List a project's Product maps {items:[{id,name,revision,updatedAt}]}. A project holds "
+        "one map per product it ships; records never cross maps."
+    ),
+    sort_order=239,
+    input_model=ProductProjectInput,
+)
+async def list_project_product_maps(input: ProductProjectInput) -> str:
+    data = await arc_todo_client.request("GET", await _products_path(input))
+    return arc_todo_client.format_result(data)
 
 
 @register_tool(
@@ -94,8 +134,8 @@ async def _product_path(input: ProductProjectInput) -> str:
     group="product",
     display_name="Get project Product",
     description=(
-        "Read a project's Product explanations. Default is one page of the index "
-        "{revision, items:[{id,kind,parentId,title,summary,links,hash}], next}; filter with q, "
+        "Read one Product map of a project. Default is one page of the index "
+        "{revision, name, items:[{id,kind,parentId,title,summary,links,hash}], next}; filter with q, "
         "kind or parent_id. Pass ids + fields (e.g. fields=[\"id\",\"body\"]) to read only the "
         "bodies you need. Never pages automatically."
     ),
@@ -119,7 +159,8 @@ async def get_project_product(input: GetProjectProductInput) -> str:
         }.items()
         if v not in (None, "")
     }
-    data = await arc_todo_client.request("GET", await _product_path(input), params=params)
+    path = f"{await _products_path(input)}/{input.map_id}"
+    data = await arc_todo_client.request("GET", path, params=params)
     return arc_todo_client.format_result(data)
 
 
@@ -128,18 +169,36 @@ async def get_project_product(input: GetProjectProductInput) -> str:
     group="product",
     display_name="Update project Product",
     description=(
-        "Add or change Product records in one all-or-nothing batch. Send only changed, "
-        "complete records with the base_revision you read. Reply: {revision, changedIds, "
-        "unchangedCount}. A conflict names the current revision: read the affected ids "
-        "again and retry; never resend the whole Product."
+        "Add or change records of one Product map in one all-or-nothing batch; pass name to "
+        "create the map. Send only changed, complete records with that map's base_revision. "
+        "Reply: {revision, changedIds, unchangedCount}. A conflict names the current revision: "
+        "read the affected ids again and retry; never resend the whole map."
     ),
     sort_order=241,
     input_model=UpdateProjectProductInput,
 )
 async def update_project_product(input: UpdateProjectProductInput) -> str:
+    body: dict[str, Any] = {"base_revision": input.base_revision}
+    if input.name is not None:
+        body["name"] = input.name
+    if input.upserts:
+        body["upserts"] = input.upserts
     data = await arc_todo_client.request(
-        "PATCH",
-        await _product_path(input),
-        json_body={"base_revision": input.base_revision, "upserts": input.upserts},
+        "PATCH", f"{await _products_path(input)}/{input.map_id}", json_body=body
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="delete_project_product_map",
+    group="product",
+    display_name="Delete project Product map",
+    description="Delete one Product map and every record in it. Cannot be undone.",
+    sort_order=242,
+    input_model=DeleteProjectProductMapInput,
+)
+async def delete_project_product_map(input: DeleteProjectProductMapInput) -> str:
+    data = await arc_todo_client.request(
+        "DELETE", f"{await _products_path(input)}/{input.map_id}"
     )
     return arc_todo_client.format_result(data)

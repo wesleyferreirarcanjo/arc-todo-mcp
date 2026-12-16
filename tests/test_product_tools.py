@@ -9,16 +9,22 @@ from app.arc_todo_client import ArcTodoApiError, arc_todo_client
 from app.mcp_server import build_mcp_server
 from app.tool_registry import MCP_TOOL_REGISTRY
 from app.tools.product import (
+    DeleteProjectProductMapInput,
     GetProjectProductInput,
+    ProductProjectInput,
     UpdateProjectProductInput,
+    delete_project_product_map,
     get_project_product,
+    list_project_product_maps,
     update_project_product,
 )
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
-URL = f"http://api.test/organizations/{ORG}/projects/{PROJECT}/product"
-IDS = {"organization_id": ORG, "project_id": PROJECT}
+MAPS_URL = f"http://api.test/organizations/{ORG}/projects/{PROJECT}/products"
+URL = f"{MAPS_URL}/names"
+IDS = {"organization_id": ORG, "project_id": PROJECT, "map_id": "names"}
+PROJECT_IDS = {"organization_id": ORG, "project_id": PROJECT}
 INDEX = {
     "revision": 4,
     "items": [
@@ -34,9 +40,49 @@ def _point_client(monkeypatch):
     arc_todo_client._base_url = "http://api.test"
 
 
-def test_product_group_registers_two_tools():
+def test_product_group_registers_map_tools():
     keys = sorted(t.key for t in MCP_TOOL_REGISTRY if t.group == "product")
-    assert keys == ["get_project_product", "update_project_product"]
+    assert keys == [
+        "delete_project_product_map",
+        "get_project_product",
+        "list_project_product_maps",
+        "update_project_product",
+    ]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_list_maps_reads_the_project_collection(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    maps = {"items": [{"id": "cloud", "name": "Arc Cloud", "revision": 2, "updatedAt": "x"}]}
+    route = respx.get(MAPS_URL).mock(return_value=Response(200, json=maps))
+    out = await list_project_product_maps(ProductProjectInput(**PROJECT_IDS))
+    assert json.loads(out) == maps and route.call_count == 1
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_new_map_sends_name_with_records(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    route = respx.patch(URL).mock(return_value=Response(200, json={
+        "revision": 1, "changedIds": ["names"], "unchangedCount": 0,
+    }))
+    record = {"id": "names", "kind": "concept", "parentId": None, "title": "Names"}
+    await update_project_product(
+        UpdateProjectProductInput(**IDS, base_revision=0, name="Names", upserts=[record])
+    )
+    assert json.loads(route.calls.last.request.content) == {
+        "base_revision": 0, "name": "Names", "upserts": [record],
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_delete_map_targets_only_that_map(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    route = respx.delete(URL).mock(return_value=Response(200, json={"deleted": "names"}))
+    out = await delete_project_product_map(DeleteProjectProductMapInput(**IDS))
+    assert json.loads(out) == {"deleted": "names"} and route.call_count == 1
 
 
 @pytest.mark.asyncio
@@ -65,7 +111,7 @@ async def test_acronym_resolves_once_then_reads_requested_excerpt(monkeypatch, c
         "revision": 4, "items": [{"id": "impl", "body": {"source": {"path": "a.ts"}}}], "next": None,
     }))
     await get_project_product(
-        GetProjectProductInput(project="arc", ids=["impl"], fields=["id", "body"])
+        GetProjectProductInput(project="arc", map_id="names", ids=["impl"], fields=["id", "body"])
     )
     assert scope.call_count == 1
     assert dict(route.calls.last.request.url.params) == {"ids": "impl", "fields": "id,body"}
@@ -130,12 +176,14 @@ async def test_forbidden_caller_gets_no_content(monkeypatch, caller_auth):
         {"upserts": [{"id": "x"}]},
         {"base_revision": -1, "upserts": [{"id": "x"}]},
         {"base_revision": 1, "upserts": []},
+        {"base_revision": 1, "name": "", "upserts": [{"id": "x"}]},
+        {"base_revision": 1, "map_id": "Bad Id", "upserts": [{"id": "x"}]},
         {"base_revision": 1, "upserts": [{"id": str(i)} for i in range(101)]},
     ],
 )
 def test_bad_update_shapes_never_leave_the_client(extra):
     with pytest.raises(ValidationError):
-        UpdateProjectProductInput(**IDS, **extra)
+        UpdateProjectProductInput(**{**IDS, **extra})
 
 
 @pytest.mark.asyncio
