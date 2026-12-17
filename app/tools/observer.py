@@ -60,7 +60,7 @@ class ObserverTailInput(CallerTokenInput):
         description="Only lines newer than this epoch-millis cursor.",
     )
     limit: int | None = Field(
-        default=None, ge=1, le=500, description="Max lines, 1-500 (default 100)."
+        default=None, ge=1, le=500, description="Max lines, 1-500 (default 200)."
     )
 
 
@@ -72,8 +72,8 @@ class ObserverExplainInput(CallerTokenInput):
     minutes: int | None = Field(
         default=None,
         ge=1,
-        le=1440,
-        description="Look-back window in minutes (default 60, max 1440).",
+        le=43200,
+        description="Look-back window in minutes (default 60, max 43200).",
     )
     query: str | None = Field(
         default=None,
@@ -220,7 +220,7 @@ async def observer_list_tokens(_: ObserverListTokensInput) -> str:
     group="observer",
     display_name="Create observer agent token",
     description=(
-        "Create an ingest token for a server name. The aob_ token is "
+        "Create an ingest token for a server name. The asv_ token is "
         "returned exactly once — copy it into the agent OBSERVER_AGENT_TOKEN."
     ),
     sort_order=144,
