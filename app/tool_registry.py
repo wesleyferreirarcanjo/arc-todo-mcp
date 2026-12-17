@@ -454,6 +454,13 @@ class UpdateTaskInput(OptionalTaskScopeInput):
         default=None,
         description="Required non-blank reason when reporting a bug (is_bug=true)",
     )
+    re_report: bool | None = Field(
+        default=None,
+        description=(
+            "Set true with is_bug=true to report a task that is already a bug "
+            "again; records a 'reported again' history row."
+        ),
+    )
     qa_checklist_state: dict[str, Any] | None = Field(
         default=None,
         description=(

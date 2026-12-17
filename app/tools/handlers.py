@@ -426,6 +426,8 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
             body["isBug"] = input.is_bug
         if input.bug_reason is not None:
             body["bugReason"] = input.bug_reason
+        if input.re_report is not None:
+            body["reReport"] = input.re_report
         if input.qa_checklist_state is not None:
             body["qaChecklistState"] = input.qa_checklist_state
     return body
