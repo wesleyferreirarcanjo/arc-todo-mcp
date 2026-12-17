@@ -21,12 +21,16 @@ from app.tools.hub import (
 )
 
 HUB = "http://hub.test"
+API = settings.arc_todo_api_base_url
 
 
 @pytest.fixture
 def hub_settings(monkeypatch):
     monkeypatch.setattr(settings, "arc_hub_base_url", HUB)
     monkeypatch.setattr(settings, "arc_hub_token", "hub-secret-token")
+    respx.get(f"{API}/auth/me").mock(
+        return_value=Response(200, json={"isAdmin": True})
+    )
     return settings
 
 
@@ -70,9 +74,13 @@ async def test_requires_caller_token(hub_settings):
 
 
 @pytest.mark.asyncio
+@respx.mock
 async def test_requires_hub_config(monkeypatch, caller_auth):
     monkeypatch.setattr(settings, "arc_hub_base_url", None)
     monkeypatch.setattr(settings, "arc_hub_token", None)
+    respx.get(f"{API}/auth/me").mock(
+        return_value=Response(200, json={"isAdmin": True})
+    )
     from app.arc_todo_client import ArcTodoApiError
 
     with pytest.raises(ArcTodoApiError, match="not configured"):
@@ -159,3 +167,33 @@ async def test_hub_error_surfaces_status(hub_settings, caller_auth):
 
     with pytest.raises(ArcTodoApiError, match="503"):
         await hub_list_devices(HubListDevicesInput())
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_invalid_session_never_reaches_hub(hub_settings, caller_auth):
+    from app.arc_todo_client import ArcTodoApiError
+
+    respx.get(f"{API}/auth/me").mock(return_value=Response(401, json={}))
+    devices = respx.get(f"{HUB}/v1/devices").mock(return_value=Response(200))
+
+    with pytest.raises(ArcTodoApiError) as exc:
+        await hub_list_devices(HubListDevicesInput())
+    assert exc.value.status_code == 401
+    assert not devices.called
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_non_admin_refused(hub_settings, caller_auth):
+    from app.arc_todo_client import ArcTodoApiError
+
+    respx.get(f"{API}/auth/me").mock(
+        return_value=Response(200, json={"isAdmin": False})
+    )
+    devices = respx.get(f"{HUB}/v1/devices").mock(return_value=Response(200))
+
+    with pytest.raises(ArcTodoApiError, match="administrators only") as exc:
+        await hub_list_devices(HubListDevicesInput())
+    assert exc.value.status_code == 403
+    assert not devices.called
