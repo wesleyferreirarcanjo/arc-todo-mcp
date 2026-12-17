@@ -27,6 +27,11 @@ async def _hub(
     # tool requires; the hub bearer comes from server config only.
     if not get_caller_token():
         raise ArcTodoApiError(MISSING_CALLER_TOKEN_MESSAGE, 401)
+    # The Hub bearer is a server secret, so the caller must be a real admin
+    # session. A 401 from the API propagates unchanged; Hub is never reached.
+    me = await arc_todo_client.request("GET", "/auth/me")
+    if not (isinstance(me, dict) and me.get("isAdmin")):
+        raise ArcTodoApiError("Hub tools are for administrators only.", 403)
     if not settings.arc_hub_base_url or not settings.arc_hub_token:
         raise ArcTodoApiError(
             "arc-hub is not configured on this MCP server "
