@@ -1016,3 +1016,11 @@ async def test_update_task_default_ack_omits_plan_and_subtasks(api_client):
 
 
 
+
+
+def test_create_task_input_has_no_bug_or_checklist_fields():
+    from app.tool_registry import CreateTaskInput, UpdateTaskInput
+
+    for field in ("is_bug", "bug_reason", "qa_checklist_state"):
+        assert field not in CreateTaskInput.model_fields
+        assert field in UpdateTaskInput.model_fields

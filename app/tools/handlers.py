@@ -12,7 +12,6 @@ from app.caller_auth import normalize_caller_token
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
-    AddOrganizationMemberInput,
     AddTaskCommentInput,
     ApplyDesignOpsInput,
     CreateDesignInput,
@@ -28,7 +27,6 @@ from app.tool_registry import (
     CreateTaskBugFlagInput,
     GetTaskBugFlagInput,
     CreateOrganizationInput,
-    CreateOrganizationUserInput,
     CreateProjectDiagramInput,
     CreateProjectInput,
     CreateProjectWireframeInput,
@@ -42,7 +40,6 @@ from app.tool_registry import (
     GetProjectWireframeInput,
     GetTaskInput,
     ListOrganizationActivityInput,
-    ListOrganizationMembersInput,
     ListProjectDiagramsInput,
     ListDesignComponentsInput,
     ListProjectWireframesInput,
@@ -259,65 +256,6 @@ async def delete_organization(input: GetOrganizationInput) -> str:
 
 
 @register_tool(
-    key="list_organization_members",
-    group="context",
-    display_name="List organization members",
-    description="List login members of an organization with roles.",
-    sort_order=12,
-    input_model=ListOrganizationMembersInput,
-)
-async def list_organization_members(input: ListOrganizationMembersInput) -> str:
-    data = await arc_todo_client.request(
-        "GET",
-        f"/organizations/{input.organization_id}/members",
-    )
-    return arc_todo_client.format_result(data)
-
-
-@register_tool(
-    key="create_organization_user",
-    group="context",
-    display_name="Create organization user",
-    description="Create a login user and add them to an organization.",
-    sort_order=13,
-    input_model=CreateOrganizationUserInput,
-)
-async def create_organization_user(input: CreateOrganizationUserInput) -> str:
-    body: dict[str, str] = {
-        "username": input.username,
-        "password": input.password,
-    }
-    if input.role:
-        body["role"] = input.role
-    data = await arc_todo_client.request(
-        "POST",
-        f"/organizations/{input.organization_id}/users",
-        json_body=body,
-    )
-    return arc_todo_client.format_result(data)
-
-
-@register_tool(
-    key="add_organization_member",
-    group="context",
-    display_name="Add organization member",
-    description="Add an existing login user to an organization by username.",
-    sort_order=14,
-    input_model=AddOrganizationMemberInput,
-)
-async def add_organization_member(input: AddOrganizationMemberInput) -> str:
-    body: dict[str, str] = {"username": input.username}
-    if input.role:
-        body["role"] = input.role
-    data = await arc_todo_client.request(
-        "POST",
-        f"/organizations/{input.organization_id}/members",
-        json_body=body,
-    )
-    return arc_todo_client.format_result(data)
-
-
-@register_tool(
     key="list_organization_activity",
     group="activity",
     display_name="List organization activity",
@@ -483,12 +421,13 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
         body["category"] = input.category
     if input.metadata is not None:
         body["metadata"] = input.metadata
-    if input.is_bug is not None:
-        body["isBug"] = input.is_bug
-    if input.bug_reason is not None:
-        body["bugReason"] = input.bug_reason
-    if input.qa_checklist_state is not None:
-        body["qaChecklistState"] = input.qa_checklist_state
+    if isinstance(input, UpdateTaskInput):
+        if input.is_bug is not None:
+            body["isBug"] = input.is_bug
+        if input.bug_reason is not None:
+            body["bugReason"] = input.bug_reason
+        if input.qa_checklist_state is not None:
+            body["qaChecklistState"] = input.qa_checklist_state
     return body
 
 

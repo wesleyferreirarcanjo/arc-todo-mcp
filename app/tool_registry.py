@@ -123,27 +123,10 @@ class UpdateOrganizationInput(CallerTokenInput):
     )
 
 
-class ListOrganizationMembersInput(CallerTokenInput):
-    organization_id: str = Field(description="Organization UUID")
 
 
-class CreateOrganizationUserInput(CallerTokenInput):
-    organization_id: str = Field(description="Organization UUID")
-    username: str
-    password: str = Field(min_length=6)
-    role: str | None = Field(
-        default=None,
-        description="owner | admin | member",
-    )
 
 
-class AddOrganizationMemberInput(CallerTokenInput):
-    organization_id: str = Field(description="Organization UUID")
-    username: str
-    role: str | None = Field(
-        default=None,
-        description="owner | admin | member",
-    )
 
 
 class ListOrganizationActivityInput(CallerTokenInput):
@@ -416,23 +399,6 @@ class CreateTaskInput(CallerTokenInput):
         description=(
             "Structured metadata. For coding tasks: repositoryUrl, branch, commits, "
             "pullRequestUrl, deploymentUrl, implementationNotes"
-        ),
-    )
-    is_bug: bool | None = Field(
-        default=None,
-        description=(
-            "Report or solve a bug. true = mark as open bug (requires bug_reason, "
-            "moves status to todo); false = mark bug solved."
-        ),
-    )
-    bug_reason: str | None = Field(
-        default=None,
-        description="Required non-blank reason when reporting a bug (is_bug=true)",
-    )
-    qa_checklist_state: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "QA checklist state: checkedItemIds, buggedItemIds, buggedItemNotes"
         ),
     )
     include: str = Field(
