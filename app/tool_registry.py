@@ -809,7 +809,13 @@ class DesignReviewSessionInput(DesignProjectInput):
 
 class GetDesignReviewRequestsInput(DesignReviewSessionInput):
     after: int = Field(
-        default=0, ge=0, description="Return requests with seq greater than this (the last seq you handled)"
+        default=0, ge=0, description="Return requests and events with seq greater than this (the last cursor you got)"
+    )
+    wait: int = Field(
+        default=0,
+        ge=0,
+        le=20,
+        description="Seconds to hold the call when nothing is new; returns as soon as a request or outcome arrives",
     )
 
 
@@ -825,9 +831,22 @@ class ProposeDesignReviewInput(DesignReviewSessionInput):
         ),
     )
     request_id: str | None = Field(default=None, description="request_id this proposal answers")
+    page_id: str | None = Field(
+        default=None, description="Page this proposal changes; defaults to the page of request_id"
+    )
     proposal_id: str | None = Field(
         default=None, description="Your own UUID for this proposal; resending the same id is ignored"
     )
+
+
+class SetDesignReviewStatusInput(DesignReviewSessionInput):
+    state: Literal["working", "idle"] = Field(description="working while you handle a request, idle when done")
+    message: str | None = Field(
+        default=None,
+        max_length=280,
+        description="Short line the designer sees, e.g. Reading the board or a question that needs an answer",
+    )
+    request_id: str | None = Field(default=None, description="request_id you are working on")
 
 
 class GetNameSessionInput(CallerTokenInput):
