@@ -118,6 +118,10 @@ async def test_design_identity_and_page_filters(monkeypatch, caller_auth):
         q="Billing", folder_id=COMMENT, tag_ids=PAGE, task_ids=f"{PAGE},{COMMENT}",
         updated_from=stamp, updated_before="2026-11-02T00:00:00Z", has_open_comments="false",
     )
+    await list_design_pages(ListDesignPagesInput(**IDS, review_status="changed_since_approval"))
+    assert dict(pages.calls[2].request.url.params) == {"review_status": "changed_since_approval"}
+    with pytest.raises(ValueError):
+        ListDesignPagesInput(**IDS, review_status="rejected")
 
 
 @pytest.mark.asyncio
@@ -215,6 +219,14 @@ async def test_apply_ops_passes_through_untouched(monkeypatch, caller_auth):
     ]
     await apply_design_ops(ApplyDesignOpsInput(**IDS, page_id=PAGE, base_version=3, ops=ops))
     assert json.loads(route.calls[0].request.content) == {"base_version": 3, "ops": ops}
+    await apply_design_ops(ApplyDesignOpsInput(
+        **IDS, page_id=PAGE, base_version=4, ops=ops, agent_name=" Claude Code ", task_ref="#arc-1055",
+    ))
+    assert json.loads(route.calls[1].request.content) == {
+        "base_version": 4, "ops": ops, "agent_name": "Claude Code", "task_ref": "#arc-1055",
+    }
+    with pytest.raises(ValueError):
+        ApplyDesignOpsInput(**IDS, page_id=PAGE, base_version=4, ops=ops, agent_name="x" * 81)
 
 
 @pytest.mark.asyncio

@@ -652,6 +652,13 @@ class ListDesignPagesInput(DesignPageMembership):
     updated_from: AwareDatetime | None = Field(None, description="Inclusive UTC timestamp")
     updated_before: AwareDatetime | None = Field(None, description="Exclusive UTC timestamp")
     has_open_comments: bool | None = None
+    review_status: Literal["none", "approved", "changes_requested", "changed_since_approval"] | None = Field(
+        None,
+        description=(
+            "Review state a person set on the page. changed_since_approval = approved, then edited. "
+            "Read only: no tool sets review status."
+        ),
+    )
 
     @field_validator("updated_from", "updated_before")
     @classmethod
@@ -742,6 +749,12 @@ class ApplyDesignOpsInput(DesignPageInput):
             "{op:'add', parent_id: id|null, index?, node}, {op:'update', id, patch}, "
             "{op:'move', id, parent_id: id|null, index}, {op:'delete', id}."
         ),
+    )
+    agent_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = Field(
+        None, description="Your agent product name, e.g. Claude Code. Shown to reviewers as a label."
+    )
+    task_ref: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = Field(
+        None, description="The Arc Todo task id you are working on, e.g. #arc-1055."
     )
 
 

@@ -1342,7 +1342,9 @@ async def update_design_organization(input: UpdateDesignOrganizationInput) -> st
     group="design",
     display_name="List design pages",
     description=(
-        "List page summaries with stable id, design_id, created_at, updated_at, version and memberships. "
+        "List page summaries with stable id, design_id, created_at, updated_at, version and memberships, "
+        "plus updated_by_agent, updated_task_ref and the review state a person set "
+        "(review_status, review_note, reviewed_version, reviewed_by_name, reviewed_at). "
         "Omit all filters for a complete sync. Search page or folder names including descendants. "
         "Match any ID per facet and all supplied facets together."
     ),
@@ -1414,7 +1416,11 @@ async def rename_design_page(input: RenameDesignPageInput) -> str:
     key="apply_design_ops",
     group="design",
     display_name="Apply design operations",
-    description="Add, update, move or delete layers on a page in one all-or-nothing batch; returns the new version and created layer ids. " + NODE_CONTRACT,
+    description=(
+        "Add, update, move or delete layers on a page in one all-or-nothing batch; returns the new version and created layer ids. "
+        "Pass agent_name (your agent product name) and task_ref (the Arc Todo task id you are working on) so reviewers see who changed the page. "
+        + NODE_CONTRACT
+    ),
     sort_order=206,
     input_model=ApplyDesignOpsInput,
 )
@@ -1422,7 +1428,11 @@ async def apply_design_ops(input: ApplyDesignOpsInput) -> str:
     data = await arc_todo_client.request(
         "POST",
         f"{_design_page_path(input.organization_id, input.project_id, input.page_id)}/ops",
-        json_body={"base_version": input.base_version, "ops": input.ops},
+        json_body={
+            "base_version": input.base_version,
+            "ops": input.ops,
+            **{k: v for k in ("agent_name", "task_ref") if (v := getattr(input, k)) is not None},
+        },
     )
     return arc_todo_client.format_result(data)
 
