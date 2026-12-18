@@ -1245,7 +1245,11 @@ async def delete_project_wireframe(input: ProjectWireframeScopeInput) -> str:
 
 
 NODE_CONTRACT = (
-    "Node contract: a page doc is {schema:1, nodes:[...]}. Every node needs id, type (board, rect, ellipse, text, image, group), name, x, y, w, h, rotation, opacity (0-1), visible, locked, fill ({color:#RRGGBB, opacity}|null), stroke ({color, width, style:solid|dashed}|null) and radius; on add the server fills missing base fields and ids. Only board and group hold children. Text needs text:{content, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, align, color, autoSize}; image needs image:{assetId, fit}. Writes need the page's current version and are rejected as a conflict if a person saved newer; a bad layer changes nothing."
+    "Node contract: a page doc is {schema:1, nodes:[...]}. Every node needs id, type (board, rect, ellipse, text, image, group), name, x, y, w, h, rotation, opacity (0-1), visible, locked, fill ({color:#RRGGBB, opacity}|null), stroke ({color, width, style:solid|dashed}|null) and radius; on add the server fills missing base fields and ids. Only board and group hold children. Text needs text:{content, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, align, color, autoSize}; image needs image:{assetId, fit}. Writes need the page's current version and are rejected as a conflict if a person saved newer; a bad layer changes nothing. "
+    "Motion (optional, boards only): motion:[{id, name, trigger:{kind:load|click|hover|focus|press|after, sourceId (layer) or motionId (after)}, "
+    "duration ms, delay, stagger, iterations 1-100, direction normal|reverse|alternate, easing (linear|ease|ease-in|ease-out|ease-in-out|"
+    "{type:cubic,x1,y1,x2,y2}|{type:spring,stiffness,damping,mass}), presetId?, tracks:[{id, targetId, property opacity|translate|scale|rotate|fill|visible, "
+    "keyframes:[{offset 0-1 ascending, value, easing?}]}]}]; translate values are [x, y] px, fill #RRGGBB, visible true|false. Update replaces the whole motion list."
 )
 
 
