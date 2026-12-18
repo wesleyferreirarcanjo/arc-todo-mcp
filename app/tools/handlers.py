@@ -27,6 +27,7 @@ from app.tool_registry import (
     DesignReviewSessionInput,
     GetDesignReviewRequestsInput,
     ProposeDesignReviewInput,
+    SetDesignReviewStatusInput,
     UploadDesignImageInput,
     ListDesignCommentsInput,
     ResolveDesignCommentInput,
@@ -1557,7 +1558,8 @@ def _design_review_session_path(org: str, project: str, session_id: str) -> str:
     display_name="Pair with design review",
     description=(
         "Join a designer's private Review session with the single-use code they show in the Design editor. "
-        "Returns session_id and page. Then poll get_design_review_requests and answer with propose_design_review."
+        "One connection covers every page of the design. Returns session_id, design_id and design_title. "
+        "Then wait for requests with get_design_review_requests(wait=20) and answer with propose_design_review."
     ),
     sort_order=213,
     input_model=PairDesignReviewInput,
@@ -1576,8 +1578,10 @@ async def pair_design_review(input: PairDesignReviewInput) -> str:
     group="design",
     display_name="Get design review requests",
     description=(
-        "Pull the designer's pending requests (pinned layers, notes, page version) for a paired review session. "
-        "Pass after=<last seq handled>. A 410 means the designer disconnected."
+        "Pull the designer's requests (page_id, page_name, page_version, pinned layers, notes) from any page, "
+        "plus events telling you which of your proposals were accepted or rejected. Pass after=<last cursor>. "
+        "wait=<1-20> holds the call until something arrives, so an idle agent needs one call, not a poll loop. "
+        "A 410 means the designer disconnected."
     ),
     sort_order=214,
     input_model=GetDesignReviewRequestsInput,
@@ -1586,7 +1590,8 @@ async def get_design_review_requests(input: GetDesignReviewRequestsInput) -> str
     data = await arc_todo_client.request(
         "GET",
         f"{_design_review_session_path(input.organization_id, input.project_id, input.session_id)}/requests",
-        params={"after": input.after},
+        # The client timeout (60s) stays well above the 20s maximum wait.
+        params={"after": input.after, "wait": input.wait},
     )
     return arc_todo_client.format_result(data)
 
@@ -1596,8 +1601,9 @@ async def get_design_review_requests(input: GetDesignReviewRequestsInput) -> str
     group="design",
     display_name="Propose design change",
     description=(
-        "Send a temporary proposal to the paired designer. It is validated against the current page but never saved; "
-        "the designer previews, compares and accepts it. A stale base_version is a conflict. " + NODE_CONTRACT
+        "Send a temporary proposal to the paired designer. It targets page_id, else the page of request_id. "
+        "It is validated against the current page but never saved; the designer previews, compares and accepts it. "
+        "A stale base_version is a conflict. " + NODE_CONTRACT
     ),
     sort_order=215,
     input_model=ProposeDesignReviewInput,
@@ -1606,11 +1612,39 @@ async def propose_design_review(input: ProposeDesignReviewInput) -> str:
     body: dict[str, Any] = {"label": input.label, "base_version": input.base_version, "ops": input.ops}
     if input.request_id is not None:
         body["request_id"] = input.request_id
+    if input.page_id is not None:
+        body["page_id"] = input.page_id
     if input.proposal_id is not None:
         body["proposal_id"] = input.proposal_id
     data = await arc_todo_client.request(
         "POST",
         f"{_design_review_session_path(input.organization_id, input.project_id, input.session_id)}/proposals",
+        json_body=body,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="set_design_review_status",
+    group="design",
+    display_name="Set design review status",
+    description=(
+        "Tell the paired designer what you are doing: state working while you handle a request, idle when done, "
+        "with an optional short message (max 280 characters) such as a progress line or a question that needs "
+        "their answer. It shows in their Review panel."
+    ),
+    sort_order=217,
+    input_model=SetDesignReviewStatusInput,
+)
+async def set_design_review_status(input: SetDesignReviewStatusInput) -> str:
+    body: dict[str, Any] = {"state": input.state}
+    if input.message is not None:
+        body["message"] = input.message
+    if input.request_id is not None:
+        body["request_id"] = input.request_id
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_review_session_path(input.organization_id, input.project_id, input.session_id)}/status",
         json_body=body,
     )
     return arc_todo_client.format_result(data)
