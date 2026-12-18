@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Coroutine, Literal
+from datetime import timezone
+from typing import Annotated, Any, Callable, Coroutine, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator, model_validator
 
 
 @dataclass(frozen=True)
@@ -596,6 +598,11 @@ class DesignProjectInput(CallerTokenInput):
     organization_id: str = Field(description="Organization UUID")
     project_id: str = Field(description="Project UUID")
 
+    @field_validator("organization_id", "project_id")
+    @classmethod
+    def _scope_uuid(cls, value: str) -> str:
+        return str(UUID(value))
+
 
 class ListDesignComponentsInput(DesignProjectInput):
     include: Literal["summary"] | None = Field(
@@ -626,8 +633,98 @@ class DesignPageInput(DesignProjectInput):
     page_id: str = Field(description="Design page UUID")
 
 
-class CreateDesignPageInput(DesignProjectInput):
-    name: str = Field(description="Page name, e.g. Pricing")
+DesignName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+DesignIds = Annotated[list[UUID], Field(min_length=1)]
+
+
+class DesignPageMembership(DesignProjectInput, extra="forbid"):
+    folder_id: UUID | None = None
+    tag_ids: list[UUID] | None = None
+    task_ids: list[UUID] | None = None
+
+
+class CreateDesignPageInput(DesignPageMembership):
+    name: DesignName = Field(description="Page name, e.g. Pricing")
+
+
+class ListDesignPagesInput(DesignPageMembership):
+    q: str | None = None
+    updated_from: AwareDatetime | None = Field(None, description="Inclusive UTC timestamp")
+    updated_before: AwareDatetime | None = Field(None, description="Exclusive UTC timestamp")
+    has_open_comments: bool | None = None
+
+    @field_validator("updated_from", "updated_before")
+    @classmethod
+    def _utc(cls, value):
+        return value.astimezone(timezone.utc) if value else None
+
+    @model_validator(mode="after")
+    def _valid_filters(self):
+        if self.updated_from and self.updated_before and self.updated_from >= self.updated_before:
+            raise ValueError("updated_from must precede updated_before")
+        if self.tag_ids == [] or self.task_ids == []:
+            raise ValueError("omit empty tag or task filters")
+        return self
+
+
+class UpdateDesignOrganizationInput(DesignProjectInput, extra="forbid"):
+    action: Literal[
+        "create_folder", "rename_folder", "move_folder", "delete_folder",
+        "create_tag", "update_tag", "delete_tag", "organize_pages",
+    ]
+    name: DesignName | None = None
+    folder_id: UUID | None = None
+    parent_id: UUID | None = None
+    before_folder_id: UUID | None = None
+    tag_id: UUID | None = None
+    color: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
+    page_ids: DesignIds | None = None
+    before_page_id: UUID | None = None
+    add_tag_ids: DesignIds | None = None
+    remove_tag_ids: DesignIds | None = None
+    add_task_ids: DesignIds | None = None
+    remove_task_ids: DesignIds | None = None
+
+    @model_validator(mode="after")
+    def _valid_operands(self):
+        required, optional = {
+            "create_folder": ({"name"}, {"parent_id"}),
+            "rename_folder": ({"folder_id", "name"}, set()),
+            "move_folder": ({"folder_id", "parent_id"}, {"before_folder_id"}),
+            "delete_folder": ({"folder_id"}, set()),
+            "create_tag": ({"name", "color"}, set()),
+            "update_tag": ({"tag_id"}, {"name", "color"}),
+            "delete_tag": ({"tag_id"}, set()),
+            "organize_pages": ({"page_ids"}, {
+                "folder_id", "before_page_id", "add_tag_ids", "remove_tag_ids",
+                "add_task_ids", "remove_task_ids",
+            }),
+        }[self.action]
+        fields = self.model_fields_set - DesignProjectInput.model_fields.keys() - {"action"}
+        if missing := required - fields:
+            raise ValueError(f"{self.action} requires {sorted(missing)}")
+        if extra := fields - required - optional:
+            raise ValueError(f"{self.action} does not accept {sorted(extra)}")
+        if self.action in ("organize_pages", "update_tag") and not fields & optional:
+            raise ValueError("provide at least one change")
+        nullable = {"parent_id", "before_folder_id", "before_page_id"}
+        if self.action == "organize_pages":
+            nullable.add("folder_id")
+        for key in fields - nullable:
+            value = getattr(self, key)
+            if value is None:
+                raise ValueError(f"{key} cannot be null")
+            if isinstance(value, list) and len(value) != len(set(value)):
+                raise ValueError(f"{key} contains duplicate IDs")
+        if self.action == "move_folder" and self.folder_id in (self.parent_id, self.before_folder_id):
+            raise ValueError("a folder cannot move into or before itself")
+        if self.before_page_id in (self.page_ids or []):
+            raise ValueError("before_page_id must be outside the selection")
+        if set(self.add_tag_ids or []) & set(self.remove_tag_ids or []):
+            raise ValueError("cannot add and remove the same tag")
+        if set(self.add_task_ids or []) & set(self.remove_task_ids or []):
+            raise ValueError("cannot add and remove the same task")
+        return self
 
 
 class RenameDesignPageInput(DesignPageInput):

@@ -18,6 +18,8 @@ from app.tool_registry import (
     CreateDesignPageInput,
     DesignPageInput,
     DesignProjectInput,
+    ListDesignPagesInput,
+    UpdateDesignOrganizationInput,
     ReplyDesignCommentInput,
     RenameDesignPageInput,
     SaveDesignVersionInput,
@@ -1265,7 +1267,7 @@ def _design_page_path(organization_id: str, project_id: str, page_id: str) -> st
     key="get_design",
     group="design",
     display_name="Get design",
-    description="Fetch the project's Design (title) or null when none exists.",
+    description="Fetch the project's Design (stable id and title) or null when none exists.",
     sort_order=200,
     input_model=DesignProjectInput,
 )
@@ -1294,17 +1296,66 @@ async def create_design(input: CreateDesignInput) -> str:
     return arc_todo_client.format_result(data)
 
 
+def _design_operands(input: DesignProjectInput) -> dict[str, Any]:
+    return input.model_dump(mode="json", exclude=set(DesignProjectInput.model_fields), exclude_unset=True)
+
+
+@register_tool(
+    key="get_design_organization",
+    group="design",
+    display_name="Get design organization",
+    description="List project Design folders (id, parent_id, name, sort_order) and tags (id, name, color).",
+    sort_order=222,
+    input_model=DesignProjectInput,
+)
+async def get_design_organization(input: DesignProjectInput) -> str:
+    data = await arc_todo_client.request(
+        "GET", f"{_design_path(input.organization_id, input.project_id)}/organization"
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="update_design_organization",
+    group="design",
+    display_name="Update design organization",
+    description=(
+        "Create a folder with name and optional parent_id. Rename, move or delete by folder_id. "
+        "Move with parent_id (null for root) and optional before_folder_id. Deletion promotes contents. "
+        "Create tags with name and #RRGGBB color, update or delete by tag_id. "
+        "organize_pages takes page_ids and changes only supplied folder_id (null for root), "
+        "before_page_id (null to append), or tag/task additions and removals. Returns folders, tags and pages."
+    ),
+    sort_order=223,
+    input_model=UpdateDesignOrganizationInput,
+)
+async def update_design_organization(input: UpdateDesignOrganizationInput) -> str:
+    data = await arc_todo_client.request(
+        "POST", f"{_design_path(input.organization_id, input.project_id)}/organization",
+        json_body=_design_operands(input),
+    )
+    return arc_todo_client.format_result(data)
+
+
 @register_tool(
     key="list_design_pages",
     group="design",
     display_name="List design pages",
-    description="List the Design's pages (id, name, kind, version) without their content.",
+    description=(
+        "List page summaries with stable id, design_id, created_at, updated_at, version and memberships. "
+        "Omit all filters for a complete sync. Search page or folder names including descendants. "
+        "Match any ID per facet and all supplied facets together."
+    ),
     sort_order=202,
-    input_model=DesignProjectInput,
+    input_model=ListDesignPagesInput,
 )
-async def list_design_pages(input: DesignProjectInput) -> str:
+async def list_design_pages(input: ListDesignPagesInput) -> str:
+    params = {
+        key: ",".join(value) if isinstance(value, list) else value
+        for key, value in _design_operands(input).items() if value is not None
+    }
     data = await arc_todo_client.request(
-        "GET", f"{_design_path(input.organization_id, input.project_id)}/pages"
+        "GET", f"{_design_path(input.organization_id, input.project_id)}/pages", params=params or None
     )
     return arc_todo_client.format_result(data)
 
@@ -1337,7 +1388,7 @@ async def create_design_page(input: CreateDesignPageInput) -> str:
     data = await arc_todo_client.request(
         "POST",
         f"{_design_path(input.organization_id, input.project_id)}/pages",
-        json_body={"name": input.name},
+        json_body=_design_operands(input),
     )
     return arc_todo_client.format_result(data)
 

@@ -11,6 +11,8 @@ from app.tool_registry import (
     CreateDesignPageInput,
     DesignPageInput,
     DesignProjectInput,
+    ListDesignPagesInput,
+    UpdateDesignOrganizationInput,
     DesignReviewSessionInput,
     GetDesignReviewRequestsInput,
     ListDesignCommentsInput,
@@ -37,6 +39,9 @@ from app.tools.design_inspect import (
 from app.tools.handlers import (
     apply_design_ops,
     create_design_page,
+    get_design,
+    get_design_organization,
+    update_design_organization,
     disconnect_design_review,
     get_design_review_requests,
     pair_design_review,
@@ -66,9 +71,9 @@ def _point_client(monkeypatch):
     arc_todo_client._token = "service-token"
 
 
-def test_design_group_has_twenty_two_unique_tools():
+def test_design_group_has_twenty_four_unique_tools():
     keys = [t.key for t in MCP_TOOL_REGISTRY if t.group == "design"]
-    assert len(keys) == 22 and len(set(keys)) == 22
+    assert len(keys) == 24 and len(set(keys)) == 24
     assert len({t.key for t in MCP_TOOL_REGISTRY}) == len(MCP_TOOL_REGISTRY)
 
 
@@ -81,10 +86,100 @@ async def test_reads_hit_the_right_paths(monkeypatch, caller_auth):
         return_value=Response(200, json={"version": 3})
     )
     comps = respx.get(f"{BASE}/components").mock(return_value=Response(200, json=[]))
-    await list_design_pages(DesignProjectInput(**IDS))
+    await list_design_pages(ListDesignPagesInput(**IDS))
     await get_design_page(DesignPageInput(**IDS, page_id=PAGE))
     await list_design_components(ListDesignComponentsInput(**IDS))
     assert pages.called and page.called and comps.called
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_design_identity_and_page_filters(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    stamp = "2026-11-01T00:00:00Z"
+    fields = dict(name="Pricing", folder_id=COMMENT, tag_ids=[PAGE], task_ids=[PAGE, COMMENT])
+    summary = dict(**fields, id=PAGE, design_id=PROJECT, created_at=stamp, updated_at=stamp,
+                   version=1, kind="screen", sort_order=1, open_comment_count=0)
+    respx.get(BASE).mock(return_value=Response(200, json={"id": PROJECT}))
+    create = respx.post(f"{BASE}/pages").mock(return_value=Response(201, json=summary))
+    pages = respx.get(f"{BASE}/pages").mock(return_value=Response(200, json=[summary]))
+    respx.get(f"{BASE}/pages/{PAGE}").mock(return_value=Response(200, json=summary))
+    assert json.loads(await get_design(DesignProjectInput(**IDS)))["id"] == PROJECT
+    assert json.loads(await create_design_page(CreateDesignPageInput(**IDS, **fields))) == summary
+    assert json.loads(create.calls[0].request.content) == fields
+    assert json.loads(await get_design_page(DesignPageInput(**IDS, page_id=PAGE))) == summary
+    assert json.loads(await list_design_pages(ListDesignPagesInput(**IDS))) == [summary]
+    assert not pages.calls[0].request.url.query
+    await list_design_pages(ListDesignPagesInput(
+        **IDS, q="Billing", folder_id=COMMENT, tag_ids=[PAGE], task_ids=[PAGE, COMMENT],
+        updated_from=stamp, updated_before="2026-11-02T00:00:00Z", has_open_comments=False,
+    ))
+    assert dict(pages.calls[1].request.url.params) == dict(
+        q="Billing", folder_id=COMMENT, tag_ids=PAGE, task_ids=f"{PAGE},{COMMENT}",
+        updated_from=stamp, updated_before="2026-11-02T00:00:00Z", has_open_comments="false",
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_organization_actions(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    url = f"{BASE}/organization"
+    org = {"folders": [], "tags": []}
+    respx.get(url).mock(return_value=Response(200, json=org))
+    assert json.loads(await get_design_organization(DesignProjectInput(**IDS))) == org
+    result = dict(**org, pages=[{"id": PAGE}])
+    post = respx.post(url).mock(return_value=Response(200, json=result))
+    for body in [
+        dict(action="create_folder", name="Pay", parent_id=PAGE),
+        dict(action="rename_folder", folder_id=PAGE, name="New"),
+        dict(action="move_folder", folder_id=PAGE, parent_id=None),
+        dict(action="delete_folder", folder_id=PAGE),
+        dict(action="create_tag", name="Live", color="#123456"),
+        dict(action="update_tag", tag_id=PAGE, color="#ab0123"),
+        dict(action="delete_tag", tag_id=PAGE),
+        dict(action="organize_pages", page_ids=[PAGE, COMMENT], folder_id=None,
+             add_task_ids=[PAGE, COMMENT]),
+        dict(action="organize_pages", page_ids=[PAGE], remove_tag_ids=[COMMENT]),
+    ]:
+        data = UpdateDesignOrganizationInput(**IDS, **body, arc_todo_token="private")
+        assert json.loads(await update_design_organization(data)) == result
+        request = post.calls[-1].request
+        assert json.loads(request.content) == body
+        assert request.headers["authorization"] == f"Bearer {caller_auth}"
+    assert post.call_count == 9
+    post.mock(return_value=Response(403, json={"message": "Denied"}))
+    with pytest.raises(ArcTodoApiError, match="Denied"):
+        await update_design_organization(data)
+
+
+@pytest.mark.parametrize("body", [
+    dict(action="delete_folder", folder_id="invalid"),
+    dict(action="delete_folder", folder_id=PAGE, name="wrong"),
+    dict(action="move_folder", folder_id=PAGE, parent_id=PAGE),
+    dict(action="create_tag", name=" ", color="#123456"),
+    dict(action="update_tag", tag_id=PAGE),
+    dict(action="organize_pages", page_ids=[], folder_id=None),
+    dict(action="organize_pages", page_ids=[PAGE]),
+    dict(action="organize_pages", page_ids=[PAGE], doc={}),
+    dict(action="organize_pages", page_ids=[PAGE], add_tag_ids=[PAGE], remove_tag_ids=[PAGE]),
+    dict(action="organize_pages", page_ids=[PAGE], folder_id=None, before_page_id=PAGE),
+])
+def test_invalid_organization_actions(body):
+    with pytest.raises(ValueError):
+        UpdateDesignOrganizationInput(**IDS, **body)
+
+
+def test_invalid_design_scope_and_filters():
+    with pytest.raises(ValueError):
+        DesignProjectInput(organization_id=ORG, project_id="../other")
+    with pytest.raises(ValueError):
+        ListDesignPagesInput(**IDS, tag_ids=["not-a-uuid"])
+    with pytest.raises(ValueError):
+        ListDesignPagesInput(**IDS, updated_from="2026-01-01")
+    with pytest.raises(ValueError):
+        ListDesignPagesInput(**IDS, updated_from="2026-01-02T00:00:00Z",
+                             updated_before="2026-01-01T00:00:00Z")
 
 
 @pytest.mark.asyncio
