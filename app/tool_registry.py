@@ -682,6 +682,44 @@ class SaveDesignVersionInput(DesignPageInput):
     name: str = Field(description="Version name, e.g. Before agent")
 
 
+class PairDesignReviewInput(DesignProjectInput):
+    code: str = Field(
+        min_length=8,
+        max_length=20,
+        description="Single-use code the designer shows under Review > Connect agent (e.g. ABCD-EF23)",
+    )
+    agent_name: str = Field(
+        min_length=1, max_length=80, description="Name the designer sees while paired, e.g. Claude Code"
+    )
+
+
+class DesignReviewSessionInput(DesignProjectInput):
+    session_id: str = Field(description="Review session id returned by pair_design_review")
+
+
+class GetDesignReviewRequestsInput(DesignReviewSessionInput):
+    after: int = Field(
+        default=0, ge=0, description="Return requests with seq greater than this (the last seq you handled)"
+    )
+
+
+class ProposeDesignReviewInput(DesignReviewSessionInput):
+    label: str = Field(min_length=1, max_length=80, description="Short name the designer sees, e.g. Bolder title")
+    base_version: int = Field(ge=1, description="page.version from the request you are answering")
+    ops: list[dict[str, Any]] = Field(
+        min_length=1,
+        description=(
+            "Proposed operations, same shapes as apply_design_ops. Copy content may be targeted as "
+            "'copyId/innerKey' with override fields only (fill, stroke, opacity, visible, image, text). "
+            "Nothing is saved until the designer accepts."
+        ),
+    )
+    request_id: str | None = Field(default=None, description="request_id this proposal answers")
+    proposal_id: str | None = Field(
+        default=None, description="Your own UUID for this proposal; resending the same id is ignored"
+    )
+
+
 class GetNameSessionInput(CallerTokenInput):
     name_session_id: str = Field(description="Name session UUID")
 

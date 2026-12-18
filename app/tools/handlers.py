@@ -21,6 +21,10 @@ from app.tool_registry import (
     ReplyDesignCommentInput,
     RenameDesignPageInput,
     SaveDesignVersionInput,
+    PairDesignReviewInput,
+    DesignReviewSessionInput,
+    GetDesignReviewRequestsInput,
+    ProposeDesignReviewInput,
     UploadDesignImageInput,
     ListDesignCommentsInput,
     ResolveDesignCommentInput,
@@ -1484,6 +1488,91 @@ async def save_design_version(input: SaveDesignVersionInput) -> str:
         "POST",
         f"{_design_page_path(input.organization_id, input.project_id, input.page_id)}/versions",
         json_body={"name": input.name, "auto": False},
+    )
+    return arc_todo_client.format_result(data)
+
+
+def _design_review_session_path(org: str, project: str, session_id: str) -> str:
+    return f"{_design_path(org, project)}/review/sessions/{session_id}"
+
+
+@register_tool(
+    key="pair_design_review",
+    group="design",
+    display_name="Pair with design review",
+    description=(
+        "Join a designer's private Review session with the single-use code they show in the Design editor. "
+        "Returns session_id and page. Then poll get_design_review_requests and answer with propose_design_review."
+    ),
+    sort_order=213,
+    input_model=PairDesignReviewInput,
+)
+async def pair_design_review(input: PairDesignReviewInput) -> str:
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_path(input.organization_id, input.project_id)}/review/pair",
+        json_body={"code": input.code, "agent_name": input.agent_name},
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="get_design_review_requests",
+    group="design",
+    display_name="Get design review requests",
+    description=(
+        "Pull the designer's pending requests (pinned layers, notes, page version) for a paired review session. "
+        "Pass after=<last seq handled>. A 410 means the designer disconnected."
+    ),
+    sort_order=214,
+    input_model=GetDesignReviewRequestsInput,
+)
+async def get_design_review_requests(input: GetDesignReviewRequestsInput) -> str:
+    data = await arc_todo_client.request(
+        "GET",
+        f"{_design_review_session_path(input.organization_id, input.project_id, input.session_id)}/requests",
+        params={"after": input.after},
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="propose_design_review",
+    group="design",
+    display_name="Propose design change",
+    description=(
+        "Send a temporary proposal to the paired designer. It is validated against the current page but never saved; "
+        "the designer previews, compares and accepts it. A stale base_version is a conflict. " + NODE_CONTRACT
+    ),
+    sort_order=215,
+    input_model=ProposeDesignReviewInput,
+)
+async def propose_design_review(input: ProposeDesignReviewInput) -> str:
+    body: dict[str, Any] = {"label": input.label, "base_version": input.base_version, "ops": input.ops}
+    if input.request_id is not None:
+        body["request_id"] = input.request_id
+    if input.proposal_id is not None:
+        body["proposal_id"] = input.proposal_id
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_review_session_path(input.organization_id, input.project_id, input.session_id)}/proposals",
+        json_body=body,
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="disconnect_design_review",
+    group="design",
+    display_name="Disconnect design review",
+    description="Leave a paired review session. Pending requests are dropped and later proposals are refused.",
+    sort_order=216,
+    input_model=DesignReviewSessionInput,
+)
+async def disconnect_design_review(input: DesignReviewSessionInput) -> str:
+    data = await arc_todo_client.request(
+        "DELETE",
+        _design_review_session_path(input.organization_id, input.project_id, input.session_id),
     )
     return arc_todo_client.format_result(data)
 

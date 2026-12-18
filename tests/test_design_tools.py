@@ -11,7 +11,11 @@ from app.tool_registry import (
     CreateDesignPageInput,
     DesignPageInput,
     DesignProjectInput,
+    DesignReviewSessionInput,
+    GetDesignReviewRequestsInput,
     ListDesignCommentsInput,
+    PairDesignReviewInput,
+    ProposeDesignReviewInput,
     ListDesignComponentsInput,
     ReplyDesignCommentInput,
     ResolveDesignCommentInput,
@@ -33,6 +37,10 @@ from app.tools.design_inspect import (
 from app.tools.handlers import (
     apply_design_ops,
     create_design_page,
+    disconnect_design_review,
+    get_design_review_requests,
+    pair_design_review,
+    propose_design_review,
     get_design_page,
     list_design_comments,
     list_design_components,
@@ -58,9 +66,9 @@ def _point_client(monkeypatch):
     arc_todo_client._token = "service-token"
 
 
-def test_design_group_has_eighteen_unique_tools():
+def test_design_group_has_twenty_two_unique_tools():
     keys = [t.key for t in MCP_TOOL_REGISTRY if t.group == "design"]
-    assert len(keys) == 18 and len(set(keys)) == 18
+    assert len(keys) == 22 and len(set(keys)) == 22
     assert len({t.key for t in MCP_TOOL_REGISTRY}) == len(MCP_TOOL_REGISTRY)
 
 
@@ -176,6 +184,7 @@ async def test_component_projections(monkeypatch, caller_auth):
 
 
 BOARD = {**IDS, "page_id": PAGE, "board_id": "screen"}
+SESSION = "bbbbbbbb-4b5c-4789-abcd-ef0123456789"
 
 
 @pytest.mark.asyncio
@@ -201,6 +210,38 @@ async def test_outline_and_node_reads_carry_no_image(monkeypatch, caller_auth):
         "image": False,
         "node_ids": ["c/label"],
     }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_review_pair_pull_propose_and_disconnect(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    pair = respx.post(f"{BASE}/review/pair").mock(
+        return_value=Response(201, json={"session_id": SESSION, "page_id": PAGE, "page_version": 3})
+    )
+    pull = respx.get(f"{BASE}/review/sessions/{SESSION}/requests").mock(
+        return_value=Response(200, json={"page_version": 3, "requests": []})
+    )
+    propose = respx.post(f"{BASE}/review/sessions/{SESSION}/proposals").mock(
+        return_value=Response(201, json={"proposal_id": "p", "seq": 2, "duplicate": False})
+    )
+    leave = respx.delete(f"{BASE}/review/sessions/{SESSION}").mock(return_value=Response(204))
+    await pair_design_review(PairDesignReviewInput(**IDS, code="ABCD-EF23", agent_name="Claude Code"))
+    assert json.loads(pair.calls[0].request.content) == {"code": "ABCD-EF23", "agent_name": "Claude Code"}
+    await get_design_review_requests(GetDesignReviewRequestsInput(**IDS, session_id=SESSION, after=4))
+    assert pull.calls[0].request.url.params["after"] == "4"
+    ops = [{"op": "update", "id": "copy/label", "patch": {"text": {"content": "Sale"}}}]
+    await propose_design_review(
+        ProposeDesignReviewInput(**IDS, session_id=SESSION, label="Sale label", base_version=3, ops=ops, request_id="r1")
+    )
+    assert json.loads(propose.calls[0].request.content) == {
+        "label": "Sale label",
+        "base_version": 3,
+        "ops": ops,
+        "request_id": "r1",
+    }
+    await disconnect_design_review(DesignReviewSessionInput(**IDS, session_id=SESSION))
+    assert leave.called
 
 
 @pytest.mark.asyncio
@@ -258,3 +299,25 @@ async def test_check_layout_reports_width_regressions(monkeypatch, caller_auth):
     assert all(json.loads(c.request.content)["image"] is False for c in route.calls)
     assert out["widths"][1]["regressions"] == [{"code": "text-truncated", "node_id": "title"}]
     assert "regressions" not in out["widths"][0]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_review_late_proposal_after_disconnect_surfaces_gone(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    respx.post(f"{BASE}/review/sessions/{SESSION}/proposals").mock(
+        return_value=Response(410, json={"message": "This review session was disconnected."})
+    )
+    with pytest.raises(Exception, match="disconnected|410"):
+        await propose_design_review(
+            ProposeDesignReviewInput(
+                **IDS, session_id=SESSION, label="Late", base_version=3, ops=[{"op": "delete", "id": "x"}]
+            )
+        )
+
+
+def test_review_inputs_reject_empty_proposals_and_bad_codes():
+    with pytest.raises(ValueError):
+        ProposeDesignReviewInput(**IDS, session_id=SESSION, label="x", base_version=3, ops=[])
+    with pytest.raises(ValueError):
+        PairDesignReviewInput(**IDS, code="short", agent_name="A")
