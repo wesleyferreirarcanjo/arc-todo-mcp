@@ -4,7 +4,7 @@ import pytest
 import respx
 from httpx import Response
 
-from app.arc_todo_client import arc_todo_client
+from app.arc_todo_client import ArcTodoApiError, arc_todo_client
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
     ApplyDesignOpsInput,
@@ -17,6 +17,18 @@ from app.tool_registry import (
     ResolveDesignCommentInput,
     SaveDesignVersionInput,
     UploadDesignImageInput,
+)
+from app.tools.design_inspect import (
+    CheckDesignLayoutInput,
+    DesignOutlineInput,
+    InspectDesignNodeInput,
+    RenderDesignBoardInput,
+    RenderDesignRegionInput,
+    check_design_layout,
+    get_design_outline,
+    inspect_design_node,
+    render_design_board,
+    render_design_region,
 )
 from app.tools.handlers import (
     apply_design_ops,
@@ -46,9 +58,9 @@ def _point_client(monkeypatch):
     arc_todo_client._token = "service-token"
 
 
-def test_design_group_has_thirteen_unique_tools():
+def test_design_group_has_eighteen_unique_tools():
     keys = [t.key for t in MCP_TOOL_REGISTRY if t.group == "design"]
-    assert len(keys) == 13 and len(set(keys)) == 13
+    assert len(keys) == 18 and len(set(keys)) == 18
     assert len({t.key for t in MCP_TOOL_REGISTRY}) == len(MCP_TOOL_REGISTRY)
 
 
@@ -161,3 +173,88 @@ async def test_component_projections(monkeypatch, caller_auth):
     )
     assert route.calls.last.request.url.params["ids"] == f"{PAGE},{COMMENT}"
     assert out["missing_ids"] == [COMMENT]
+
+
+BOARD = {**IDS, "page_id": PAGE, "board_id": "screen"}
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_outline_and_node_reads_carry_no_image(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    outline = respx.get(f"{BASE}/pages/{PAGE}/outline").mock(
+        return_value=Response(200, json={"version": 3, "nodes": []})
+    )
+    inspect = respx.post(f"{BASE}/pages/{PAGE}/inspect").mock(
+        return_value=Response(200, json={"revision": "3.ab", "nodes": {"c/label": {"name": "Label"}}})
+    )
+    await get_design_outline(DesignOutlineInput(**IDS, page_id=PAGE, board_id="screen", depth=2))
+    assert dict(outline.calls[0].request.url.params) == {"boardId": "screen", "depth": "2"}
+    await inspect_design_node(
+        InspectDesignNodeInput(**BOARD, node_ids=["c/label"], width=390, state={"kind": "focus", "node_id": "c"})
+    )
+    assert json.loads(inspect.calls[0].request.content) == {
+        "board_id": "screen",
+        "source": "saved",
+        "width": 390,
+        "state": {"kind": "focus", "node_id": "c"},
+        "image": False,
+        "node_ids": ["c/label"],
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_render_returns_image_only_when_the_api_sends_one(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    route = respx.post(f"{BASE}/pages/{PAGE}/inspect").mock(
+        side_effect=[
+            Response(200, json={"revision": "3.ab", "bounds": {"x": 0, "y": 0, "w": 390, "h": 300}, "image_base64": "iVBO", "image_bytes": 3}),
+            Response(200, json={"revision": "3.ab", "unchanged": True}),
+            Response(200, json={"revision": "4.ab", "refresh": "region", "changed_node_ids": ["c1", "c2"], "image_base64": "iVBP"}),
+            Response(200, json={"revision": "4.ab", "image_base64": "iVBQ"}),
+        ]
+    )
+    first = await render_design_board(RenderDesignBoardInput(**BOARD))
+    assert [p.type for p in first] == ["text", "image"] and "image_base64" not in first[0].text
+    repeat = await render_design_board(RenderDesignBoardInput(**BOARD, since="3.ab"))
+    assert [p.type for p in repeat] == ["text"] and json.loads(repeat[0].text)["unchanged"] is True
+    assert json.loads(route.calls[1].request.content)["since"] == "3.ab"
+    edited = await render_design_board(RenderDesignBoardInput(**BOARD, since="3.ab"))
+    assert json.loads(edited[0].text)["changed_node_ids"] == ["c1", "c2"] and len(edited) == 2
+    await render_design_region(RenderDesignRegionInput(**BOARD, region={"x": 10, "y": 20, "w": 50, "h": 40}))
+    assert json.loads(route.calls[3].request.content)["region"] == {"x": 10.0, "y": 20.0, "w": 50.0, "h": 40.0}
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_live_source_fails_closed(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    route = respx.post(f"{BASE}/pages/{PAGE}/inspect").mock(
+        return_value=Response(409, json={"message": "This live session is not shared or has expired."})
+    )
+    with pytest.raises(ArcTodoApiError):
+        await render_design_board(
+            RenderDesignBoardInput(**BOARD, source="live", session_id="s1", draft_revision="d7")
+        )
+    body = json.loads(route.calls[0].request.content)
+    assert body["source"] == "live" and body["session_id"] == "s1" and body["draft_revision"] == "d7"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_check_layout_reports_width_regressions(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    clipped = {"code": "text-truncated", "severity": "error", "count": 1, "nodeIds": ["title"]}
+    contrast = {"code": "contrast", "severity": "error", "count": 1, "nodeIds": ["cta"]}
+    route = respx.post(f"{BASE}/pages/{PAGE}/inspect").mock(
+        side_effect=[
+            Response(200, json={"revision": "3.ab", "width": 1440, "findings": [contrast]}),
+            Response(200, json={"revision": "3.ab", "width": 390, "findings": [contrast, clipped]}),
+        ]
+    )
+    out = json.loads(await check_design_layout(CheckDesignLayoutInput(**BOARD, widths=[1440, 390])))
+    assert [json.loads(c.request.content)["width"] for c in route.calls] == [1440, 390]
+    assert all(json.loads(c.request.content)["image"] is False for c in route.calls)
+    assert out["widths"][1]["regressions"] == [{"code": "text-truncated", "node_id": "title"}]
+    assert "regressions" not in out["widths"][0]
