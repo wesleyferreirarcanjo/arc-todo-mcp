@@ -1,0 +1,71 @@
+import pytest
+from mcp.types import CallToolRequest, CallToolRequestParams
+
+import app.mcp_server as mcp_server
+from app.agent_runs import MESSAGE_PREFIX, refs_from_arguments
+from app.arc_todo_client import ArcTodoApiError, arc_todo_client
+from app.mcp_server import build_mcp_server
+
+TASK = {"id": "t9", "organizationId": "o1", "projectId": "p1", "title": "Card"}
+
+
+def test_refs_from_arguments_keeps_named_refs():
+    assert refs_from_arguments({"project": "arc", "task_id": "#arc-9"}) == {
+        "project": "arc",
+        "task_id": "#arc-9",
+    }
+    assert refs_from_arguments(
+        {"organization_id": "o1", "project_id": "p1", "page_id": "pg", "task_ref": "#arc-2", "ops": []}
+    ) == {"organization_id": "o1", "project": "p1", "task_id": "#arc-2", "page_id": "pg"}
+    assert refs_from_arguments({"project": "  ", "task_id": 3}) == {}
+
+
+async def _call_get_task(monkeypatch, heartbeat_reply):
+    sent = []
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/agent-runs/heartbeat":
+            sent.append(kwargs)
+            if isinstance(heartbeat_reply, Exception):
+                raise heartbeat_reply
+            return heartbeat_reply
+        return TASK
+
+    monkeypatch.setattr(arc_todo_client, "request", fake_request)
+    monkeypatch.setattr(mcp_server, "_caller_token_from_request", lambda *a, **k: "token-abc")
+    server, _ = build_mcp_server({"get_task"})
+    called = await server.request_handlers[CallToolRequest](
+        CallToolRequest(
+            method="tools/call",
+            params=CallToolRequestParams(name="get_task", arguments={"task_id": "#arc-9"}),
+        )
+    )
+    assert not called.root.isError, called.root.content
+    return called.root.content, sent
+
+
+@pytest.mark.asyncio
+async def test_call_tool_appends_redirect(monkeypatch, caller_auth):
+    content, sent = await _call_get_task(
+        monkeypatch, {"run_id": "r1", "messages": [{"kind": "redirect", "text": "Use the blue token"}]}
+    )
+    assert len(content) == 2
+    assert content[1].text == f"{MESSAGE_PREFIX} REDIRECT: Use the blue token"
+    assert sent[0]["json_body"]["tool"] == "get_task"
+    assert sent[0]["json_body"]["task_id"] == "#arc-9"
+    assert sent[0]["json_body"]["agent_name"] == "Agent"
+    assert sent[0]["extra_headers"] == {"X-Arc-Source": "mcp"}
+
+
+@pytest.mark.asyncio
+async def test_call_tool_formats_stop(monkeypatch, caller_auth):
+    content, _ = await _call_get_task(
+        monkeypatch, {"run_id": "r1", "messages": [{"kind": "stop", "text": "The user asked you to stop."}]}
+    )
+    assert content[-1].text == f"{MESSAGE_PREFIX} STOP: The user asked you to stop."
+
+
+@pytest.mark.asyncio
+async def test_call_tool_unchanged_when_heartbeat_fails(monkeypatch, caller_auth):
+    content, sent = await _call_get_task(monkeypatch, ArcTodoApiError("down", 503))
+    assert len(content) == 1 and len(sent) == 1
