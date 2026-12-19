@@ -26,6 +26,7 @@ import app.tools.hub  # noqa: F401
 import app.tools.metrics  # noqa: F401
 import app.tools.observer  # noqa: F401
 import app.tools.product  # noqa: F401
+import app.tools.workflows  # noqa: F401
 
 ToolContent = TextContent | ImageContent
 

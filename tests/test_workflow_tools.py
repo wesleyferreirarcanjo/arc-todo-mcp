@@ -1,0 +1,112 @@
+import json
+from uuid import uuid4
+
+import pytest
+import respx
+from pydantic import ValidationError
+
+from app.arc_todo_client import ArcTodoApiError, arc_todo_client
+from app.caller_auth import caller_token_scope
+from app.mcp_server import MCP_TOOL_REGISTRY
+
+pytestmark = pytest.mark.asyncio
+project = str(uuid4())
+run = str(uuid4())
+base = f"{arc_todo_client._base_url}/projects/{project}"
+tools = {t.key: t for t in MCP_TOOL_REGISTRY}
+
+
+async def call(name, **args):
+    tool = tools["workflow_" + name]
+    return await tool.handler(tool.input_model(project_id=project, **args))
+
+
+@respx.mock
+async def test_checkout_search():
+    summary = {"workflowId": run, "name": "Forma Guest checkout"}
+    route = respx.get(base + "/workflows").respond(json={
+        "summaries": [{**summary, "graph": {}, "image": "secret"}], "nextCursor": "next"
+    })
+    with caller_token_scope(None), pytest.raises(ArcTodoApiError):
+        await call("list")
+    assert not route.called
+    with caller_token_scope("caller"):
+        result = await call("list", query="Forma")
+    assert json.loads(result) == {"summaries": [summary], "nextCursor": "next"}
+    assert route.calls[0].request.headers["Authorization"] == "Bearer caller"
+
+
+@respx.mock
+async def test_explicit_selection_and_replay():
+    route = respx.post(base + "/qa-runs").respond(json={"runIds": [run]})
+    args = dict(environment="sandbox", requestId="retry",
+                options=dict(personas=["guest"], mode="assisted", strategy="adaptive"))
+    with caller_token_scope("caller"):
+        for extra in [{}, {"selection": []}, {"selection": "all", "userId": run}]:
+            with pytest.raises(ValidationError):
+                await call("start", **args, **extra)
+        for _ in range(2):
+            await call("start", selection="all", **args)
+    assert route.calls[0].request.content == route.calls[1].request.content
+    assert json.loads(route.calls[0].request.content) == {
+        "environmentRef": "sandbox", "requestId": "retry", "revisionRefs": "all", **args["options"]
+    }
+
+
+@respx.mock
+async def test_foreign_run_and_stale_decision():
+    respx.get(f"{base}/qa-runs/{run}/snapshot").respond(403)
+    route = respx.post(f"{base}/qa-runs/decisions/{run}/answer").respond(json={"status":"stale"})
+    with caller_token_scope("caller"):
+        with pytest.raises(ArcTodoApiError, match="access"):
+            await call("inspect", runId=run)
+        result = await call("answer", id=run, seq=3, answer="retry")
+    assert json.loads(result)["status"] == "stale"
+    assert json.loads(route.calls[0].request.content) == {"seq":3, "response":{"action":"retry"}}
+
+
+@respx.mock
+async def test_masked_frame_only_on_demand():
+    ref = str(uuid4())
+    respx.get(f"{base}/qa-runs/{run}/snapshot").respond(json={
+        "events": [{"seq": 1, "after": ref, "status": "passed"}],
+        "lastSeq": 1, "state": {"sourceBinding": "private"}
+    })
+    frame = respx.get(f"{base}/qa-runs/{run}/artifacts/{ref}").respond(
+        content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"}
+    )
+    with caller_token_scope("caller"):
+        default = await call("inspect", runId=run)
+        assert ref not in default and "private" not in default
+        detail = await call("inspect", runId=run, seq=1, fields=["after"])
+        assert json.loads(detail)["event"]["after"] == ref and not frame.called
+        with pytest.raises(ValidationError):
+            await call("evidence", runId=run, ref="../run.json")
+        assert (await call("evidence", runId=run, ref=ref))[0].mimeType == "image/png"
+
+
+@respx.mock
+async def test_revision_and_export():
+    path = f"{base}/workflows/{run}/revisions"
+    row = {"revision": 1, "workflowId": run, "draft": {"journey": "Checkout", "steps": []}}
+    respx.get(path + "/1").respond(json=row)
+    respx.post(path).respond(409)
+    respx.get(f"{base}/qa-runs/{run}/export/{run}").respond(text="spec")
+    with caller_token_scope("caller"):
+        data = await call("get", id=run, revision=1, fields=["journey"])
+        assert json.loads(data)["draft"] == {"journey": "Checkout"}
+        with pytest.raises(ArcTodoApiError, match="Refresh"):
+            await call("save", id=run, baseRevision=0, draft=row["draft"])
+        assert await call("export", runId=run, branchId=run) == "spec"
+
+
+@respx.mock
+async def test_deleted_reference_preserves_null():
+    route = respx.post(base + "/workflows/impact").respond(json={})
+    with caller_token_scope("caller"):
+        await call("impact_save", requestId="change", sourceRevision="abc",
+                   repository="web", environmentRef="sandbox", stage="development",
+                   changedRefs=[{"ref": "zip", "fingerprint": None}], arc_todo_token="private")
+    body = json.loads(route.calls[0].request.content)
+    assert body["changedRefs"] == [{"ref": "zip", "fingerprint": None}]
+    assert "arc_todo_token" not in body
