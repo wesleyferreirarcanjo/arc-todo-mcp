@@ -12,8 +12,13 @@ from app.mcp_server import MCP_TOOL_REGISTRY
 pytestmark = pytest.mark.asyncio
 project = str(uuid4())
 run = str(uuid4())
-base = f"{arc_todo_client._base_url}/projects/{project}"
+base = f"http://api.test/projects/{project}"
 tools = {t.key: t for t in MCP_TOOL_REGISTRY}
+
+
+@pytest.fixture(autouse=True)
+def api_url(monkeypatch):
+    monkeypatch.setattr(arc_todo_client, "_base_url", "http://api.test")
 
 
 async def call(name, **args):
