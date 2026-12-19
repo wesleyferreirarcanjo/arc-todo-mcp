@@ -10,6 +10,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 from pydantic import BaseModel
 
+from app.agent_runs import heartbeat
 from app.caller_auth import (
     caller_token_scope,
     get_session_id,
@@ -62,6 +63,14 @@ def _caller_token_from_request(
     )
 
 
+def _agent_name(server: Server) -> str:
+    try:
+        info = server.request_context.session.client_params.clientInfo
+        return (info.name or "").strip() or "Agent"
+    except (LookupError, AttributeError):
+        return "Agent"
+
+
 def _as_tool_content(result: Any) -> list[ToolContent]:
     if isinstance(result, list):
         return result
@@ -102,15 +111,22 @@ def build_mcp_server(enabled_keys: set[str]) -> tuple[Server, StreamableHTTPSess
         token = _caller_token_from_request(
             server, tool_name=name, arguments=arguments
         )
+        session_id = get_session_id(_request_headers(server))
         with caller_token_scope(token):
             if tool.input_model is None:
                 result = await tool.handler(None)
             else:
                 validated = tool.input_model.model_validate(arguments)
                 result = await tool.handler(validated)
-        remember_session_token(get_session_id(_request_headers(server)), token)
+            messages = await heartbeat(
+                tool=name,
+                arguments=arguments,
+                session_id=session_id,
+                agent_name=_agent_name(server),
+            )
+        remember_session_token(session_id, token)
 
-        return _as_tool_content(result)
+        return _as_tool_content(result) + messages
 
     session_manager = StreamableHTTPSessionManager(server)
     return server, session_manager

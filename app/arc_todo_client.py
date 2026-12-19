@@ -63,8 +63,9 @@ class ArcTodoClient:
         json_body: dict[str, Any] | None = None,
         auth: bool = True,
         extra_headers: dict[str, str] | None = None,
+        timeout: float = 60.0,
     ) -> Any:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             headers = None
             if auth:
                 headers = self._auth_headers(allow_service_account=False)
