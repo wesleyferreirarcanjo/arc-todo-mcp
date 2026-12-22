@@ -38,7 +38,9 @@ Endpoints:
 
 - `GET /health` → `{ "status": "ok" }`
 - `POST /mcp` → everyday tools (Streamable HTTP MCP transport)
-- `POST /mcp-ops` → cloud, metrics, observer and hub tools
+- `POST /mcp-ops` → cloud, metrics, observer and hub tools, plus the tools below
+
+Names, SEO and some rarely used tools (`ON_DEMAND_GROUPS`, `ON_DEMAND_KEYS`) are not listed on `/mcp`. Call `more_tools` with a `name` to read a tool's schema, and with `name` and `arguments` to run it. `delete_task` and `delete_project_product_map` are only on `/mcp-ops`.
 
 Configure enabled tools in the web app at `/settings/mcp-tools`, then restart this service so MCP discovery reflects the saved settings.
 

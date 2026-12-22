@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from typing import Any
 
 import jsonschema
@@ -44,15 +45,50 @@ def _json_schema(model: type[BaseModel] | None) -> dict[str, Any]:
 # Served at /mcp-ops so everyday clients on /mcp do not carry them.
 OPS_GROUPS = {"cloud", "metrics", "observer", "hub"}
 
+# Left off the /mcp list to save context. /mcp-ops lists them; /mcp reaches them
+# through more_tools.
+ON_DEMAND_GROUPS = {"names", "seo"}
+ON_DEMAND_KEYS = {
+    "create_task_bug_flag",
+    "download_task_logs",
+    "get_organization",
+    "get_task_bug_flag",
+    "list_organization_activity",
+    "list_task_logs",
+    "update_organization",
+    "update_project",
+    "update_project_qa_info",
+}
+# Deletes never go through more_tools: a client's approval prompt must name them.
+OPS_ONLY_KEYS = {"delete_task", "delete_project_product_map"}
 
-def split_ops_keys(enabled_keys: set[str]) -> tuple[set[str], set[str]]:
-    """Split enabled tool keys into (/mcp keys, /mcp-ops keys)."""
-    ops = {t.key for t in MCP_TOOL_REGISTRY if t.group in OPS_GROUPS} & enabled_keys
-    return enabled_keys - ops, ops
+MORE_TOOLS = "more_tools"
+
+
+def split_ops_keys(enabled_keys: set[str]) -> tuple[set[str], set[str], set[str]]:
+    """Split enabled tool keys into (/mcp listed, /mcp on demand, /mcp-ops listed)."""
+    ops = {t.key for t in MCP_TOOL_REGISTRY if t.group in OPS_GROUPS} | OPS_ONLY_KEYS
+    on_demand = {t.key for t in MCP_TOOL_REGISTRY if t.group in ON_DEMAND_GROUPS}
+    on_demand = (on_demand | ON_DEMAND_KEYS) & enabled_keys
+    ops &= enabled_keys
+    return enabled_keys - ops - on_demand, on_demand, ops | on_demand
+
+
+# Texts repeated across dozens of tools, shortened in the advertised schema only.
+_SHORT_TEXT = {
+    "Organization UUID": "UUID",
+    "Project UUID": "UUID",
+    "Organization UUID; only when task_id is a UUID": None,
+    "Project UUID; only when task_id is a UUID": None,
+    "Task UUID or friendly ID like arc-1 or #arc-1": (
+        "Friendly ID like arc-1, or UUID with organization_id and project_id"
+    ),
+}
 
 
 def _slim_schema(node: Any) -> Any:
-    """Drop generated noise from an advertised schema: titles and null defaults.
+    """Drop noise from an advertised schema: titles, null defaults, minimum lengths,
+    additionalProperties: false, and long forms of repeated texts.
 
     An optional field also loses its null branch, unless its description mentions
     null (there null is a real value). Calls are validated against the full schema,
@@ -65,6 +101,14 @@ def _slim_schema(node: Any) -> Any:
     slim: dict[str, Any] = {}
     for key, value in node.items():
         if key == "title" or (key == "default" and value is None):
+            continue
+        if key in ("minLength", "minItems") and isinstance(value, int):
+            continue
+        if key == "additionalProperties" and value is False:
+            continue
+        if key == "description" and isinstance(value, str) and value in _SHORT_TEXT:
+            if _SHORT_TEXT[value]:
+                slim[key] = _SHORT_TEXT[value]
             continue
         if key in ("properties", "$defs"):
             slim[key] = {name: _slim_schema(child) for name, child in value.items()}
@@ -87,6 +131,26 @@ def advertised_schema(
     if authenticated:
         schema["properties"].pop("arc_todo_token", None)
     return schema
+
+
+def _more_tools(on_demand: set[str], *, authenticated: bool = False) -> Tool:
+    properties: dict[str, Any] = {
+        "name": {"type": "string", "enum": sorted(on_demand)},
+        "arguments": {
+            "type": "object",
+            "description": "Input for that tool. Omit to read its description and schema.",
+        },
+    }
+    if not authenticated:
+        properties["arc_todo_token"] = {"type": "string", "description": "Arc Todo JWT"}
+    return Tool(
+        name=MORE_TOOLS,
+        description=(
+            "Describe or run a less common Arc Todo tool: naming sessions, SEO sites and "
+            "audits, task logs, bug flags, organization and project settings, project QA info."
+        ),
+        inputSchema={"type": "object", "properties": properties, "required": ["name"]},
+    )
 
 
 def _request_headers(server: Server) -> dict[str, str] | None:
@@ -127,9 +191,14 @@ def _as_tool_content(result: Any) -> list[ToolContent]:
 
 
 def build_mcp_server(
-    enabled_keys: set[str], name: str = "arc-todo"
+    enabled_keys: set[str],
+    name: str = "arc-todo",
+    on_demand: set[str] | None = None,
 ) -> tuple[Server, StreamableHTTPSessionManager]:
     from app.tools.handlers import set_enabled_keys
+
+    on_demand = on_demand or set()
+    enabled_keys = enabled_keys | on_demand
 
     if "list_enabled_mcp_tools" in enabled_keys:
         set_enabled_keys(enabled_keys)
@@ -147,7 +216,7 @@ def build_mcp_server(
     @server.list_tools()
     async def list_tools() -> list[Tool]:
         authenticated = _caller_token_from_request(server) is not None
-        return [
+        listed = [
             Tool(
                 name=tool.key,
                 description=tool.description,
@@ -156,16 +225,36 @@ def build_mcp_server(
                 ),
             )
             for tool in enabled_tools.values()
+            if tool.key not in on_demand
         ]
+        if on_demand:
+            listed.append(_more_tools(on_demand, authenticated=authenticated))
+        return listed
 
     # The SDK would validate against the last advertised list, which varies per caller.
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict[str, Any]) -> list[ToolContent]:
+        arguments = dict(arguments or {})
+        if name == MORE_TOOLS and on_demand:
+            outer, name = arguments, str(arguments.get("name") or "")
+            if name not in on_demand:
+                raise ValueError(f"more_tools has no '{name}'. Use one of: {', '.join(sorted(on_demand))}")
+            inner = outer.get("arguments")
+            if inner is None:
+                tool = enabled_tools[name]
+                schema = advertised_schema(tool.input_model, authenticated=True)
+                text = json.dumps({"name": name, "description": tool.description, "arguments": schema})
+                return [TextContent(type="text", text=text)]
+            if not isinstance(inner, dict):
+                raise ValueError("Input validation error: arguments must be an object")
+            arguments = dict(inner)
+            if outer.get("arc_todo_token"):
+                arguments.setdefault("arc_todo_token", outer["arc_todo_token"])
+
         tool = enabled_tools.get(name)
         if tool is None:
             raise ValueError(f"Tool '{name}' is not enabled")
 
-        arguments = dict(arguments or {})
         try:
             jsonschema.validate(instance=arguments, schema=call_schemas[name])
         except jsonschema.ValidationError as exc:

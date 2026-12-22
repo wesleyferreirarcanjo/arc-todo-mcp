@@ -16,8 +16,8 @@ from app.tool_settings import fetch_enabled_tool_keys
 @contextlib.asynccontextmanager
 async def lifespan(application: FastAPI):
     enabled_keys = await fetch_enabled_tool_keys()
-    main_keys, ops_keys = split_ops_keys(enabled_keys)
-    _, session_manager = build_mcp_server(main_keys)
+    main_keys, on_demand, ops_keys = split_ops_keys(enabled_keys)
+    _, session_manager = build_mcp_server(main_keys, on_demand=on_demand)
     _, ops_manager = build_mcp_server(ops_keys, name="arc-ops")
     application.mount("/mcp-ops", build_mcp_asgi_app(ops_manager))
     application.mount("/mcp", build_mcp_asgi_app(session_manager))
