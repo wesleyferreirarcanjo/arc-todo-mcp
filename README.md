@@ -37,7 +37,8 @@ uvicorn app.main:app --reload --port 8000
 Endpoints:
 
 - `GET /health` → `{ "status": "ok" }`
-- `POST /mcp` → Streamable HTTP MCP transport
+- `POST /mcp` → everyday tools (Streamable HTTP MCP transport)
+- `POST /mcp-ops` → cloud, metrics, observer and hub tools
 
 Configure enabled tools in the web app at `/settings/mcp-tools`, then restart this service so MCP discovery reflects the saved settings.
 

@@ -446,11 +446,7 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
     group="tasks",
     display_name="List tasks",
     description=(
-        "List tasks with optional filters. Default include=summary. "
-        "Rows omit nested project/organization objects. "
-        "Pass q, limit, and parents_only for duplicate checks. "
-        "organization_id/project_id UUIDs are optional: use project=ski (acronym) "
-        "or a friendly task id on another call in this session."
+        "List tasks across projects with optional filters. For one project use list_project_tasks. Use q, limit and parents_only for duplicate checks."
     ),
     sort_order=20,
     input_model=ListTasksInput,
@@ -496,10 +492,7 @@ async def list_tasks(input: ListTasksInput) -> str:
     group="tasks",
     display_name="List project tasks",
     description=(
-        "List tasks in one project. Leaner than list_tasks (no nested org/project). "
-        "Pass project=ski (acronym) or slug; UUIDs optional. "
-        "status, q, limit, and parents_only filter the board so duplicate checks "
-        "do not pull every status."
+        "List tasks in one project. Use status, q, limit and parents_only to avoid pulling the whole board."
     ),
     sort_order=21,
     input_model=ListProjectTasksInput,
@@ -534,11 +527,7 @@ async def list_project_tasks(input: ListProjectTasksInput) -> str:
     key="get_task",
     group="tasks",
     display_name="Get task",
-    description=(
-        "Fetch one task. Default include=plan (business + plan/code, no QA essay). "
-        "Friendly IDs like #arc-1 do not need organization_id/project_id. "
-        "include: summary | plan | qa | full."
-    ),
+    description="Fetch one task.",
     sort_order=22,
     input_model=GetTaskInput,
 )
@@ -556,7 +545,7 @@ async def get_task(input: GetTaskInput) -> str:
     key="create_task",
     group="tasks",
     display_name="Create task",
-    description="Create a task in a project. Pass project=ski (acronym) or skill (slug) instead of UUIDs. Optional parent_task_id creates a direct subtask.",
+    description="Create a task in a project. Optional parent_task_id creates a direct subtask.",
     sort_order=23,
     input_model=CreateTaskInput,
 )
@@ -589,11 +578,7 @@ async def create_task(input: CreateTaskInput) -> str:
     key="move_task",
     group="tasks",
     display_name="Move task",
-    description=(
-        "Change only a task's board status. Prefer this over update_task for column moves. "
-        "Friendly IDs like #arc-1 do not need organization_id/project_id. "
-        "Response is a short ack (id/title/status)."
-    ),
+    description="Change only a task's board status. Prefer this over update_task for column moves.",
     sort_order=24,
     input_model=MoveTaskInput,
 )
@@ -614,9 +599,7 @@ async def move_task(input: MoveTaskInput) -> str:
     group="tasks",
     display_name="Update task",
     description=(
-        "Update task fields (title, descriptions, bug flag, checklist). "
-        "Do not use this only to change status — use move_task. "
-        "Default response is ack (id/title/status), not the full card."
+        "Update task fields (title, descriptions, bug flag, checklist). To change only status use move_task."
     ),
     sort_order=25,
     input_model=UpdateTaskInput,
@@ -714,10 +697,7 @@ def _list_filter_params(
     key="list_task_comments",
     group="tasks",
     display_name="List task comments",
-    description=(
-        "List comments on a task. Use only when is_bug is true or the user asked. "
-        "Supports friendly task IDs."
-    ),
+    description="List comments on a task. Use only when is_bug is true or the user asked.",
     sort_order=26,
     input_model=OptionalTaskScopeInput,
 )
@@ -734,7 +714,7 @@ async def list_task_comments(input: OptionalTaskScopeInput) -> str:
     key="add_task_comment",
     group="tasks",
     display_name="Add task comment",
-    description="Post a comment on a task. Supports friendly task IDs.",
+    description="Post a comment on a task.",
     sort_order=27,
     input_model=AddTaskCommentInput,
 )
@@ -753,10 +733,7 @@ async def add_task_comment(input: AddTaskCommentInput) -> str:
     group="tasks",
     display_name="List task evidence",
     description=(
-        "List image/video evidence attachments on a task (screenshots/clips). "
-        "Console and failed HTTP from bug capture are session logs — use "
-        "list_task_logs / download_task_logs. "
-        "Use when is_bug is true or the user asked. Supports friendly task IDs."
+        "List screenshot/clip evidence on a task. Console and failed HTTP are in list_task_logs. Use when is_bug is true or the user asked."
     ),
     sort_order=28,
     input_model=OptionalTaskScopeInput,
@@ -775,9 +752,7 @@ async def list_task_evidence(input: OptionalTaskScopeInput) -> str:
     group="tasks",
     display_name="Download task evidence",
     description=(
-        "Download one task evidence file. Images return as MCP image content for vision; "
-        "videos return metadata only (viewable: false) with no file bytes. "
-        "All files include filename/mime/size metadata (and base64 for other non-images)."
+        "Download one evidence file. Images return as viewable image content; videos return metadata only; other files include base64."
     ),
     sort_order=29,
     input_model=DownloadTaskEvidenceInput,
@@ -818,11 +793,7 @@ async def download_task_evidence(input: DownloadTaskEvidenceInput) -> list[Any]:
     group="tasks",
     display_name="List task logs",
     description=(
-        "List QA session log JSON files on a task (console warn/error and "
-        "failed HTTP from extension bug capture; not screenshots). "
-        "Metadata includes checklistItemId when scoped to a checklist step. "
-        "Use download_task_logs for capture.events. "
-        "Supports friendly task IDs. Pass arc_todo_token on Grok HTTP calls."
+        "List QA session logs on a task (console warnings/errors and failed HTTP, not screenshots). checklistItemId is set when scoped to a checklist step."
     ),
     sort_order=30,
     input_model=OptionalTaskScopeInput,
@@ -841,11 +812,7 @@ async def list_task_logs(input: OptionalTaskScopeInput) -> str:
     group="tasks",
     display_name="Download task logs",
     description=(
-        "Download one QA session log. Returns JSON with content.capture.events "
-        "(kind console|network: level/message/stack or method/status/url). "
-        "Call list_task_logs first for log_id. Not image evidence — use "
-        "download_task_evidence for screenshots/clips. "
-        "Supports friendly task IDs. Pass arc_todo_token on Grok HTTP calls."
+        "Download one QA session log: content.capture.events (kind console|network). Get log_id from list_task_logs. For screenshots/clips use download_task_evidence."
     ),
     sort_order=31,
     input_model=DownloadTaskLogInput,
@@ -875,8 +842,7 @@ async def download_task_logs(input: DownloadTaskLogInput) -> list[Any]:
     group="tasks",
     display_name="List task history",
     description=(
-        "List field-change history for a task (title, description, dueDate, isBug, bugReason). "
-        "Use only when is_bug is true or the user asked. Supports friendly task IDs."
+        "List field-change history of a task (title, description, dueDate, isBug, bugReason). Use only when is_bug is true or the user asked."
     ),
     sort_order=32,
     input_model=OptionalTaskScopeInput,
@@ -894,11 +860,7 @@ async def list_task_history(input: OptionalTaskScopeInput) -> str:
     key="get_task_bug_flag",
     group="tasks",
     display_name="Get task bug flag",
-    description=(
-        "Check whether a Grok bug-flag dossier already exists for this task. "
-        "Returns { flag: null } when none. Admin analytics only; never shown on the board. "
-        "Friendly IDs like #arc-296 work. Pass arc_todo_token on Grok HTTP calls."
-    ),
+    description="Get a task's Grok bug-flag dossier; { flag: null } when none. Admin analytics only.",
     sort_order=33,
     input_model=GetTaskBugFlagInput,
 )
@@ -915,13 +877,7 @@ async def get_task_bug_flag(input: GetTaskBugFlagInput) -> str:
     key="create_task_bug_flag",
     group="tasks",
     display_name="Create task bug flag",
-    description=(
-        "File a Grok bug-report dossier on a task (primary REAL_DEFECT | "
-        "INSUFFICIENT_EVIDENCE; secondary regression, not_deployed, missing_evidence, "
-        "missing_repro; motivo; evidence; task_score 1-10; flag_score 1-10). "
-        "Stored for admin Analytics only. "
-        "Friendly IDs like #arc-296. Pass arc_todo_token on Grok HTTP calls."
-    ),
+    description="File a Grok bug-report dossier on a task. Stored for admin Analytics only.",
     sort_order=34,
     input_model=CreateTaskBugFlagInput,
 )
@@ -1322,11 +1278,7 @@ async def get_design_organization(input: DesignProjectInput) -> str:
     group="design",
     display_name="Update design organization",
     description=(
-        "Create a folder with name and optional parent_id. Rename, move or delete by folder_id. "
-        "Move with parent_id (null for root) and optional before_folder_id. Deletion promotes contents. "
-        "Create tags with name and #RRGGBB color, update or delete by tag_id. "
-        "organize_pages takes page_ids and changes only supplied folder_id (null for root), "
-        "before_page_id (null to append), or tag/task additions and removals. Returns folders, tags and pages."
+        "Manage Design folders and tags, and file pages. Deleting a folder promotes its contents. organize_pages changes only the fields you pass for page_ids. Returns folders, tags and pages."
     ),
     sort_order=223,
     input_model=UpdateDesignOrganizationInput,
@@ -1344,11 +1296,7 @@ async def update_design_organization(input: UpdateDesignOrganizationInput) -> st
     group="design",
     display_name="List design pages",
     description=(
-        "List page summaries with stable id, design_id, created_at, updated_at, version and memberships, "
-        "plus updated_by_agent, updated_task_ref and the review state a person set "
-        "(review_status, review_note, reviewed_version, reviewed_by_name, reviewed_at). "
-        "Omit all filters for a complete sync. Search page or folder names including descendants. "
-        "Match any ID per facet and all supplied facets together."
+        "List page summaries: ids, version, timestamps, memberships, last agent edit and human review state. No filters = complete sync. Search covers page and folder names including descendants; ids within one filter are OR, filters combine with AND."
     ),
     sort_order=202,
     input_model=ListDesignPagesInput,
@@ -1368,7 +1316,9 @@ async def list_design_pages(input: ListDesignPagesInput) -> str:
     key="get_design_page",
     group="design",
     display_name="Get design page",
-    description="Fetch one page with its element tree (doc) and current version. " + NODE_CONTRACT,
+    description=(
+        "Fetch one page's full element tree (doc) and version. Large: prefer get_design_outline. Node shape is described in apply_design_ops."
+    ),
     sort_order=203,
     input_model=DesignPageInput,
 )
@@ -1593,9 +1543,7 @@ def _design_review_session_path(org: str, project: str, session_id: str) -> str:
     group="design",
     display_name="Pair with design review",
     description=(
-        "Join a designer's private Review session with the single-use code they show in the Design editor. "
-        "One connection covers every page of the design. Returns session_id, design_id and design_title. "
-        "Then wait for requests with get_design_review_requests(wait=20) and answer with propose_design_review."
+        "Join a designer's Review session with the single-use code from the Design editor. Covers every page of the design. Then wait with get_design_review_requests(wait=20) and answer with propose_design_review."
     ),
     sort_order=213,
     input_model=PairDesignReviewInput,
@@ -1614,10 +1562,7 @@ async def pair_design_review(input: PairDesignReviewInput) -> str:
     group="design",
     display_name="Get design review requests",
     description=(
-        "Pull the designer's requests (page_id, page_name, page_version, pinned layers, notes) from any page, "
-        "plus events telling you which of your proposals were accepted or rejected. Pass after=<last cursor>. "
-        "wait=<1-20> holds the call until something arrives, so an idle agent needs one call, not a poll loop. "
-        "A 410 means the designer disconnected."
+        "Pull the designer's requests (page, version, pinned layers, notes) and events saying which proposals were accepted or rejected. Pass after=<last cursor>. wait=<1-20> holds the call until something arrives; do not poll in a loop. 410 = designer disconnected."
     ),
     sort_order=214,
     input_model=GetDesignReviewRequestsInput,
@@ -1637,9 +1582,7 @@ async def get_design_review_requests(input: GetDesignReviewRequestsInput) -> str
     group="design",
     display_name="Propose design change",
     description=(
-        "Send a temporary proposal to the paired designer. It targets page_id, else the page of request_id. "
-        "It is validated against the current page but never saved; the designer previews, compares and accepts it. "
-        "A stale base_version is a conflict. " + NODE_CONTRACT
+        "Send a temporary proposal to the paired designer, on page_id or else the page of request_id. Validated but never saved; the designer previews and accepts it. A stale base_version is a conflict. Nodes follow the apply_design_ops contract."
     ),
     sort_order=215,
     input_model=ProposeDesignReviewInput,
@@ -1665,9 +1608,7 @@ async def propose_design_review(input: ProposeDesignReviewInput) -> str:
     group="design",
     display_name="Set design review status",
     description=(
-        "Tell the paired designer what you are doing: state working while you handle a request, idle when done, "
-        "with an optional short message (max 280 characters) such as a progress line or a question that needs "
-        "their answer. It shows in their Review panel."
+        "Tell the paired designer your state: working while you handle a request, idle when done, with an optional message such as progress or a question for them."
     ),
     sort_order=217,
     input_model=SetDesignReviewStatusInput,

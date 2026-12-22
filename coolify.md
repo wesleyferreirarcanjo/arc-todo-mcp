@@ -23,6 +23,7 @@ Python FastAPI MCP server deployed in Coolify project **`arc-todo`** on server *
 | Build pack | Dockerfile |
 | Public URL | `https://qv9bek5he3ns8upu71rphbrc.201.23.65.113.sslip.io` |
 | MCP endpoint | `https://qv9bek5he3ns8upu71rphbrc.201.23.65.113.sslip.io/mcp/` (trailing slash required for Cursor) |
+| Ops MCP endpoint (cloud, metrics, observer, hub) | `https://qv9bek5he3ns8upu71rphbrc.201.23.65.113.sslip.io/mcp-ops/` |
 | Health check | `GET /health` → `{ "status": "ok" }` |
 
 ### Build / run

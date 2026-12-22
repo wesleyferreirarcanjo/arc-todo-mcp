@@ -65,9 +65,7 @@ def registry_entry_dict(tool: ToolDefinition) -> dict[str, Any]:
 
 
 ARC_TODO_TOKEN_DESCRIPTION = (
-    "Optional Arc Todo JWT when the HTTP connector drops Authorization "
-    "(Grok/cloud). Same value as the arc_todo_token secret; Bearer prefix "
-    "optional. Omit when mcp.json already sends Authorization."
+    "Arc Todo JWT, only when the client cannot send an Authorization header"
 )
 
 
@@ -218,10 +216,7 @@ class ListTasksInput(CallerTokenInput):
     include: str = Field(
         default="summary",
         description=(
-            "summary | plan | qa | full. Default summary. "
-            "summary=ids/flags/subtask stubs; plan=+business+planCode; "
-            "qa=+testDescription+checklist+bug fields; full=all except duplicate description. "
-            "List rows never nest project/organization objects."
+            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
         ),
     )
 
@@ -265,9 +260,7 @@ class ListProjectTasksInput(CallerTokenInput):
     include: str = Field(
         default="summary",
         description=(
-            "summary | plan | qa | full. Default summary. "
-            "summary=ids/flags/subtask stubs; plan=+business+planCode; "
-            "qa=+testDescription+checklist+bug fields; full=all except duplicate description."
+            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
         ),
     )
 
@@ -276,15 +269,13 @@ class OptionalTaskScopeInput(CallerTokenInput):
     organization_id: str | None = Field(
         default=None,
         description=(
-            "Organization UUID. Required when task_id is a UUID; "
-            "omit for friendly IDs like arc-1 or #arc-1."
+            "Organization UUID; only when task_id is a UUID"
         ),
     )
     project_id: str | None = Field(
         default=None,
         description=(
-            "Project UUID. Required when task_id is a UUID; "
-            "omit for friendly IDs like arc-1 or #arc-1."
+            "Project UUID; only when task_id is a UUID"
         ),
     )
     task_id: str = Field(
@@ -296,9 +287,7 @@ class GetTaskInput(OptionalTaskScopeInput):
     include: str = Field(
         default="plan",
         description=(
-            "summary | plan | qa | full. Default plan (business + plan/code, no QA essay). "
-            "summary=ids/flags/subtask stubs; qa=+testDescription+checklist+bug fields; "
-            "full=all except duplicate description."
+            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
         ),
     )
 
@@ -680,13 +669,13 @@ class UpdateDesignOrganizationInput(DesignProjectInput, extra="forbid"):
         "create_tag", "update_tag", "delete_tag", "organize_pages",
     ]
     name: DesignName | None = None
-    folder_id: UUID | None = None
-    parent_id: UUID | None = None
-    before_folder_id: UUID | None = None
+    folder_id: UUID | None = Field(None, description="null = root when organizing pages")
+    parent_id: UUID | None = Field(None, description="null = root")
+    before_folder_id: UUID | None = Field(None, description="null = last")
     tag_id: UUID | None = None
     color: str | None = Field(None, pattern="^#[0-9a-fA-F]{6}$")
     page_ids: DesignIds | None = None
-    before_page_id: UUID | None = None
+    before_page_id: UUID | None = Field(None, description="null = last")
     add_tag_ids: DesignIds | None = None
     remove_tag_ids: DesignIds | None = None
     add_task_ids: DesignIds | None = None
