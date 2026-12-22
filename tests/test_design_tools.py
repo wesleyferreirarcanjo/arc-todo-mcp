@@ -23,6 +23,7 @@ from app.tool_registry import (
     ReplyDesignCommentInput,
     ResolveDesignCommentInput,
     SaveDesignVersionInput,
+    UploadDesignFontInput,
     UploadDesignImageInput,
 )
 from app.tools.design_inspect import (
@@ -55,6 +56,7 @@ from app.tools.handlers import (
     reply_design_comment,
     resolve_design_comment,
     save_design_version,
+    upload_design_font,
     upload_design_image,
 )
 
@@ -73,9 +75,9 @@ def _point_client(monkeypatch):
     arc_todo_client._token = "service-token"
 
 
-def test_design_group_has_twenty_five_unique_tools():
+def test_design_group_has_twenty_six_unique_tools():
     keys = [t.key for t in MCP_TOOL_REGISTRY if t.group == "design"]
-    assert len(keys) == 25 and len(set(keys)) == 25
+    assert len(keys) == 26 and len(set(keys)) == 26
     assert len({t.key for t in MCP_TOOL_REGISTRY}) == len(MCP_TOOL_REGISTRY)
 
 
@@ -204,6 +206,22 @@ async def test_create_page_and_upload_image(monkeypatch, caller_auth):
     assert json.loads(upload.calls[0].request.content) == {
         "filename": "h.png",
         "mime": "image/png",
+        "data_base64": "AAAA",
+    }
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_upload_font_sends_the_face(monkeypatch, caller_auth):
+    _point_client(monkeypatch)
+    upload = respx.post(f"{BASE}/fonts").mock(return_value=Response(201, json={"id": "f"}))
+    await upload_design_font(
+        UploadDesignFontInput(**IDS, family="Fraunces", weight="100 900", style="italic", data_base64="AAAA")
+    )
+    assert json.loads(upload.calls[0].request.content) == {
+        "family": "Fraunces",
+        "weight": "100 900",
+        "style": "italic",
         "data_base64": "AAAA",
     }
 

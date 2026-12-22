@@ -28,6 +28,7 @@ from app.tool_registry import (
     GetDesignReviewRequestsInput,
     ProposeDesignReviewInput,
     SetDesignReviewStatusInput,
+    UploadDesignFontInput,
     UploadDesignImageInput,
     ListDesignCommentsInput,
     ResolveDesignCommentInput,
@@ -1248,7 +1249,7 @@ async def delete_project_wireframe(input: ProjectWireframeScopeInput) -> str:
 
 
 NODE_CONTRACT = (
-    "Node contract: a page doc is {schema:1, nodes:[...]}. Every node needs id, type (board, rect, ellipse, text, image, group), name, x, y, w, h, rotation, opacity (0-1), visible, locked, fill ({color:#RRGGBB, opacity}|null), stroke ({color, width, style:solid|dashed}|null) and radius; on add the server fills missing base fields and ids. Only board and group hold children. Text needs text:{content, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, align, color, autoSize}; image needs image:{assetId, fit}. Writes need the page's current version and are rejected as a conflict if a person saved newer; a bad layer changes nothing. "
+    "Node contract: a page doc is {schema:1, nodes:[...]}. Every node needs id, type (board, rect, ellipse, text, image, group), name, x, y, w, h, rotation, opacity (0-1), visible, locked, fill ({color:#RRGGBB, opacity}|null), stroke ({color, width, style:solid|dashed}|null) and radius; on add the server fills missing base fields and ids. Only board and group hold children. Text needs text:{content, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, align, color, autoSize}; image needs image:{assetId, fit, position?}. Optional paint: gradient, boxShadow, blend (mix-blend-mode), filter, backdropFilter, clipPath, matrix [a,b,c,d], isolate. Optional text: italic, decoration {line, color?, style?, thickness?, offset?}, shadow, outline, features, variation, align justify, and runs [{text, ...style}] whose text joined equals content and restyles its parts. Update a field to null to clear it. Fonts: Figtree, Newsreader, System UI, Serif, Monospace, or any family added with upload_design_font. Writes need the page's current version and are rejected as a conflict if a person saved newer; a bad layer changes nothing. "
     "Motion (optional, boards only): motion:[{id, name, trigger:{kind:load|click|hover|focus|press|after, sourceId (layer) or motionId (after)}, "
     "duration ms, delay, stagger, iterations 1-100, direction normal|reverse|alternate, easing (linear|ease|ease-in|ease-out|ease-in-out|"
     "{type:cubic,x1,y1,x2,y2}|{type:spring,stiffness,damping,mass}), presetId?, tracks:[{id, targetId, property opacity|translate|scale|rotate|fill|visible, "
@@ -1483,6 +1484,31 @@ async def upload_design_image(input: UploadDesignImageInput) -> str:
             "mime": input.mime,
             "data_base64": input.data_base64,
         },
+    )
+    return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="upload_design_font",
+    group="design",
+    display_name="Upload design font",
+    description="Upload one font file of the project (WOFF2, WOFF, TTF or OTF, base64, about 1.4 MB max) so text layers can use its family name as fontFamily. Send each weight, style or alphabet file once; an identical face is reused.",
+    sort_order=208,
+    input_model=UploadDesignFontInput,
+)
+async def upload_design_font(input: UploadDesignFontInput) -> str:
+    body = {
+        "family": input.family,
+        "weight": input.weight,
+        "style": input.style,
+        "data_base64": input.data_base64,
+    }
+    if input.unicode_range is not None:
+        body["unicode_range"] = input.unicode_range
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_design_path(input.organization_id, input.project_id)}/fonts",
+        json_body=body,
     )
     return arc_todo_client.format_result(data)
 

@@ -764,6 +764,16 @@ class UploadDesignImageInput(DesignProjectInput):
     data_base64: str = Field(description="Image bytes, base64 encoded (20 MB max)")
 
 
+class UploadDesignFontInput(DesignProjectInput):
+    family: str = Field(description="CSS font family name, e.g. Fraunces")
+    weight: str = Field(default="400", description="One weight, or a variable font's range, e.g. 100 900")
+    style: Literal["normal", "italic"] = Field(default="normal", description="Font style")
+    unicode_range: str | None = Field(
+        default=None, description="CSS unicode-range when the file covers part of the alphabet"
+    )
+    data_base64: str = Field(description="Font file bytes, base64 encoded (about 1.4 MB max)")
+
+
 class ListDesignCommentsInput(DesignProjectInput):
     page_id: str | None = Field(default=None, description="Only comments on this page")
     status: Literal["open", "resolved"] = Field(
