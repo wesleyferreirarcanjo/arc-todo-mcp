@@ -11,7 +11,7 @@ from app.tools import workflows
 @pytest.mark.asyncio
 async def test_documentation(monkeypatch):
     tools = {t.key: t for t in MCP_TOOL_REGISTRY if t.key.startswith("documentation_")}
-    assert set(tools) == {"documentation_" + name for name in ("plan", "get", "generate", "review", "export")}
+    assert set(tools) == {"documentation_" + name for name in ("plan", "get", "generate", "review", "export", "edit")}
     assert split_ops_keys(set(tools))[0] == set()
     project = str(uuid4())
     monkeypatch.setattr(workflows, "resolve_board_scope", AsyncMock(return_value=("org", project)))
@@ -26,3 +26,13 @@ async def test_documentation(monkeypatch):
         review.input_model(**args, decision="publish")
     with pytest.raises(ValidationError):
         tools["documentation_export"].input_model(**args, audiences=["user"], locale="pt-BR", public=True)
+
+    edit = tools["documentation_edit"]
+    chapter = dict(id="a" * 24, title="Guia", text="  Ação\r\n\nFim  ", example="  Test  ")
+    with pytest.raises(ValidationError):
+        edit.input_model(**args, **chapter)
+    with pytest.raises(ValidationError):
+        edit.input_model(**args, **chapter, editSource="ai")
+    await edit.handler(edit.input_model(**args, **chapter, editSource="verbatim_user_edit"))
+    request.assert_awaited_with("POST", f"/projects/{project}/documentation/edit",
+                                json_body=dict(editionId="web", requestId="retry", revision=1, **chapter))

@@ -72,6 +72,14 @@ class Decision(Edition):
     requestId: Key
 
 
+class Edit(Decision):
+    id: str = Field(pattern=r"^[a-f0-9]{24}$")
+    title: str = Field(min_length=1, max_length=160)
+    text: str = Field(min_length=1, max_length=50000)
+    example: str = Field(min_length=1, max_length=3000)
+    editSource: Literal["verbatim_user_edit"] = Field(exclude=True, description="Confirm that the user supplied the exact changes. Never attest to AI-written edits.")
+
+
 class Review(Decision):
     ids: list[Key] | None = Field(None, min_length=1, max_length=20)
     decision: Literal["approve", "reject"]
@@ -95,3 +103,4 @@ documentation("get", 1, Get, "Page through a manual or read body and original by
 documentation("generate", 2, Generate, "Save caller-authored drafts under a generation lease. Cite product: IDs and verified source: refs. Pair diagram assets with diagramRef and nodeIds. Steps require passed captures. Human prose is preserved.")
 documentation("review", 3, Review, "Approve or reject the selected chapters at this revision. Omitting ids reviews all chapters. No publication.")
 documentation("export", 4, Export, "Render approved chapters in one language for the requested audiences. Use returned jobId and ref with generation_asset fetch for private download.")
+documentation("edit", 5, Edit, "Save an exact user edit as protected human prose at the current revision. Copy unchanged fields verbatim from documentation_get. For any AI-written changes use documentation_generate instead. Returns the chapter to draft.")
