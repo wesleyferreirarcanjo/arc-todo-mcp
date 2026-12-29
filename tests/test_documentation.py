@@ -36,3 +36,15 @@ async def test_documentation(monkeypatch):
     await edit.handler(edit.input_model(**args, **chapter, editSource="verbatim_user_edit"))
     request.assert_awaited_with("POST", f"/projects/{project}/documentation/edit",
                                 json_body=dict(editionId="web", requestId="retry", revision=1, **chapter))
+
+
+def test_export_look_is_typed_and_optional():
+    from app.tools.documentation import Export
+
+    args = {"project_id": "arc", "editionId": "todo", "revision": 1, "requestId": "r1", "audiences": ["user"], "locale": "en"}
+    assert "look" not in Export(**args).payload()
+    look = {"cover": "#17204a", "display": "Newsreader", "corners": [4.5, 1.5, 4.5, 1.5]}
+    assert Export(**args, look=look).payload()["look"] == look
+    for bad in ({"cover": "navy"}, {"corners": [1]}, {"css": "body{}"}):
+        with pytest.raises(ValidationError):
+            Export(**args, look=bad)

@@ -85,9 +85,30 @@ class Review(Decision):
     decision: Literal["approve", "reject"]
 
 
+Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+Family = Annotated[str, Field(min_length=1, max_length=100)]
+Corner = Annotated[float, Field(ge=0, le=12)]
+
+
+class Look(BaseModel, extra="forbid"):
+    cover: Color | None = None
+    coverText: Color | None = None
+    text: Color | None = None
+    muted: Color | None = None
+    line: Color | None = None
+    accent: Color | None = None
+    note: Color | None = None
+    display: Family | None = Field(None, description="Heading font family uploaded to the project Design")
+    body: Family | None = Field(None, description="Text font family uploaded to the project Design")
+    corners: list[Corner] | None = Field(None, min_length=4, max_length=4, description="Millimetres from top left, clockwise")
+    logo: UUID | None = Field(None, description="Design image asset that reads on the cover color")
+    shot: UUID | None = Field(None, description="Design image asset of a real screen for the cover")
+
+
 class Export(Decision):
     audiences: list[Audience] = Field(min_length=1, max_length=3)
     locale: Locale
+    look: Look | None = Field(None, description="The product's own look. Saved for later exports; omit to keep the saved one.")
 
 
 def documentation(name, order, model, description):
@@ -102,5 +123,5 @@ documentation("plan", 0, Plan, "Outline a Product map by audience and locale. Su
 documentation("get", 1, Get, "Page through a manual or read body and original by chapter ID. Check revision and gaps.")
 documentation("generate", 2, Generate, "Save caller-authored drafts under a generation lease. Cite product: IDs and verified source: refs. Pair diagram assets with diagramRef and nodeIds. Steps require passed captures. Human prose is preserved.")
 documentation("review", 3, Review, "Approve or reject the selected chapters at this revision. Omitting ids reviews all chapters. No publication.")
-documentation("export", 4, Export, "Render approved chapters in one language for the requested audiences. Use returned jobId and ref with generation_asset fetch for private download.")
+documentation("export", 4, Export, "Render approved chapters in one language for the requested audiences, in the product's saved look. Use returned jobId and ref with generation_asset fetch for private download.")
 documentation("edit", 5, Edit, "Save an exact user edit as protected human prose at the current revision. Copy unchanged fields verbatim from documentation_get. For any AI-written changes use documentation_generate instead. Returns the chapter to draft.")
