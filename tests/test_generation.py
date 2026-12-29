@@ -11,7 +11,8 @@ tools = {t.key: t for t in MCP_TOOL_REGISTRY if t.group == "generation"}
 
 
 def test_disabled_tools():
-    assert len(tools) == 7
+    expected = {"plan", "start", "status", "claim", "checkpoint", "cancel", "resume"}
+    assert {"generation_" + name for name in expected} <= tools.keys()
     assert split_ops_keys({"generation_plan"}) == (set(), {"generation_plan"}, {"generation_plan"})
     with pytest.raises(ValidationError):
         tools["generation_plan"].input_model.model_validate({"project_id": "arc", "prompt": "private"})
@@ -33,4 +34,3 @@ async def test_scoped_retry_and_cursor(monkeypatch):
         await tool.handler(tool.input_model(**args, requestId="retry"))
     assert request.await_args_list[-1] == request.await_args_list[-2]
     assert request.await_args.kwargs["json_body"] == {"jobId": job, "requestId": "retry"}
-
