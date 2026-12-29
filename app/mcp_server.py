@@ -31,6 +31,7 @@ import app.tools.observer  # noqa: F401
 import app.tools.product  # noqa: F401
 import app.tools.workflows  # noqa: F401
 import app.tools.generation  # noqa: F401
+import app.tools.documentation  # noqa: F401
 
 ToolContent = TextContent | ImageContent
 
