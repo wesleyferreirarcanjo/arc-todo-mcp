@@ -30,6 +30,7 @@ import app.tools.metrics  # noqa: F401
 import app.tools.observer  # noqa: F401
 import app.tools.product  # noqa: F401
 import app.tools.workflows  # noqa: F401
+import app.tools.generation  # noqa: F401
 
 ToolContent = TextContent | ImageContent
 
@@ -47,7 +48,7 @@ OPS_GROUPS = {"cloud", "metrics", "observer", "hub"}
 
 # Left off the /mcp list to save context. /mcp-ops lists them; /mcp reaches them
 # through more_tools.
-ON_DEMAND_GROUPS = {"names", "seo"}
+ON_DEMAND_GROUPS = {"names", "seo", "generation"}
 ON_DEMAND_KEYS = {
     "create_task_bug_flag",
     "download_task_logs",
@@ -147,7 +148,7 @@ def _more_tools(on_demand: set[str], *, authenticated: bool = False) -> Tool:
         name=MORE_TOOLS,
         description=(
             "Describe or run a less common Arc Todo tool: naming sessions, SEO sites and "
-            "audits, task logs, bug flags, organization and project settings, project QA info."
+            "audits, generation jobs, task logs, bug flags, organization and project settings, project QA info."
         ),
         inputSchema={"type": "object", "properties": properties, "required": ["name"]},
     )
