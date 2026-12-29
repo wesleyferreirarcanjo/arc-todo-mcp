@@ -49,7 +49,10 @@ SUMMARY_KEYS = (
     "subtaskProgress",
 )
 
-PLAN_KEYS = SUMMARY_KEYS + ("businessDescription", "planCodeDescription")
+PLAN_KEYS = SUMMARY_KEYS + (
+    "businessDescription", "planCodeDescription", "reviewOnly", "findingId", "auditId", "revision",
+    "evidenceRefs", "occurrences", "reviewDecision", "reviewFacts", "componentScope",
+)
 
 QA_KEYS = SUMMARY_KEYS + (
     "testDescription",
