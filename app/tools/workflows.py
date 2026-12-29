@@ -276,3 +276,45 @@ async def workflow_impact_save(input: RecordImpact):
 @workflow("recommend", 14, Recommend, "Read an optional impact recommendation without saving a draft or starting a run.")
 async def workflow_recommend(input: Recommend):
     return result(await input.request(f"workflows/impact/{input.impactId}/recommend"))
+
+
+class Publish(Project):
+    id: UUID
+    revision: int = Field(ge=1)
+
+
+class ReviewedPage(BaseModel, extra="forbid"):
+    path: str = Field(min_length=1, max_length=500, pattern=r"^/[^*]*$")
+    mask: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(
+        max_length=50, description="CSS selectors of private text. Use an empty list only after reviewing the page.")
+
+
+class Grant(BaseModel, extra="forbid"):
+    workflowId: UUID
+    accountId: str = Field(min_length=1, max_length=100, description="Persona, never a credential")
+    operations: list[Literal["navigate", "redirect", "setup", "password", "submit", "create", "update", "delete"]] = Field(min_length=1)
+    reviewedPages: list[ReviewedPage] | None = Field(None, max_length=100, description="Pages that images and clips may show")
+    film: bool = Field(False, description="Runs film themselves, type sample text and create records. Made-up data only.")
+
+
+class TestSite(Project):
+    __test__ = False
+    environmentRef: UUID | None = Field(None, description="Omit to add a test site. Saving replaces its build and all grants.")
+    origin: str = Field(pattern=r"^https://[^/\s]+$", max_length=300)
+    deployedBuild: str = Field(min_length=1, max_length=200)
+    grants: list[Grant] = Field(max_length=300)
+
+
+@workflow("publish", 15, Publish, "Publish one revision so clips, guides and all-workflow runs use it. Its latest run must have passed. Library owner only.")
+async def workflow_publish(input: Publish):
+    return result(await input.request(f"workflows/{input.id}/publish", body={"revision": input.revision}))
+
+
+@workflow("test_environments", 16, Project, "Read the project's test and production environments: address, build and workflow grants.")
+async def workflow_test_environments(input: Project):
+    return result(await input.request("workflows/test-environments"))
+
+
+@workflow("test_environment_save", 17, TestSite, "Add or replace a test site with its build and workflow grants. Never accepts a production address. Library owner only.")
+async def workflow_test_environment_save(input: TestSite):
+    return result(await input.request("workflows/test-environments", body=input.payload()))

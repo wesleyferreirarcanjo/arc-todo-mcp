@@ -62,6 +62,9 @@ ON_DEMAND_KEYS = {
     "update_organization",
     "update_project",
     "update_project_qa_info",
+    "workflow_publish",
+    "workflow_test_environment_save",
+    "workflow_test_environments",
 }
 # Deletes never go through more_tools: a client's approval prompt must name them.
 OPS_ONLY_KEYS = {"delete_task", "delete_project_product_map"}
