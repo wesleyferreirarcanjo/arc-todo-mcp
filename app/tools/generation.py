@@ -1,7 +1,11 @@
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from pydantic import BaseModel, Field
+
+from app.arc_todo_client import arc_todo_client
 
 from app.tool_registry import register_tool
 from app.tools.workflows import Project, result
@@ -38,7 +42,7 @@ class Scope(BaseModel, extra="forbid"):
 class Graph(Project):
     product: Key
     scope: Scope
-    sourceRefs: list[Ref] = Field(max_length=1000, description="product:recordId, workflow:uuid or task:uuid.")
+    sourceRefs: list[Ref] = Field(max_length=1000, description="product:recordId, workflow:uuid, task:uuid, source:uuid or asset:uuid.")
     options: Options | None = None
 
 
@@ -106,3 +110,85 @@ generation("claim", 3, Claim, "Lease one ready unit. Use its unitRevision for ch
 generation("checkpoint", 4, Checkpoint, "Finish a leased unit with verified result references and optional usage.")
 generation("cancel", 5, Mutation, "Stop a job and invalidate outstanding leases.")
 generation("resume", 6, Resume, "Recheck sources and resume unfinished work at the current job revision.")
+
+
+class SourceScope(BaseModel, extra="forbid"):
+    kind: Literal["product", "workflow", "diagram", "design", "capture", "code", "okf", "saved", "asset"]
+    product: Key | None = None
+    runId: UUID | None = None
+    target: Literal["web", "desktop", "mobile"] = "web"
+    ids: list[Key] | None = Field(None, max_length=10)
+
+
+class Sources(Project):
+    jobId: UUID | None = None
+    scope: SourceScope
+    fields: list[Literal["body", "excerpt", "capture"]] | None = None
+    cursor: str | None = Field(None, max_length=200)
+
+
+class Source(BaseModel, extra="forbid"):
+    kind: Literal["code", "okf", "diagram", "design", "workflow", "capture"]
+    verification: Literal["verified", "missing"]
+    id: UUID | None = None
+    locator: str | None = Field(None, max_length=240)
+    excerpt: str | None = Field(None, max_length=2048)
+    revision: Key | None = None
+    contentHash: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    runId: UUID | None = None
+    branchId: str | None = Field(None, max_length=200)
+    clipRef: Ref | None = None
+
+
+class SourceSave(Mutation):
+    unitId: Key
+    lease: UUID
+    records: list[Source] = Field(min_length=1, max_length=20)
+
+
+class FileMetadata(BaseModel, extra="forbid"):
+    runId: UUID | None = None
+    purpose: Literal["narration", "diagram", "screenshot", "pdf", "video"] | None = None
+    mime: str | None = Field(None, max_length=64)
+    size: int | None = Field(None, ge=12, le=32 * 1024 * 1024)
+    sha256: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    consent: bool | None = None
+    sanitized: bool | None = None
+    complete: bool | None = None
+    masked: bool | None = None
+    sourceRefs: list[Ref] | None = Field(None, max_length=100)
+
+
+class Asset(Job):
+    operation: Literal["prepare", "finalize", "inspect", "fetch", "bind"]
+    ref: Ref | None = None
+    unitId: Key | None = None
+    lease: UUID | None = None
+    requestId: Key | None = None
+    metadata: FileMetadata | None = None
+    transfer: Literal["host", "resource"] | None = Field(
+        None, description="Host uploads multipart file to transferPath with caller JWT. Read downloads via MCP resource or host GET.")
+
+
+generation("sources", 7, Sources, "List maps, then scope by product and named ids. Use capture with runId for actual visits and gaps.")
+generation("source_save", 8, SourceSave, "Save verified source digests or explicit missing files. Only non-secret excerpts and repo-relative paths.")
+
+
+@register_tool(key="generation_asset", group="generation", display_name="Generation asset", sort_order=279,
+               input_model=Asset, description="Bind a leased unit to a runId for consented recording. Prepare and finalize private uploads or inspect and fetch approved assets. Never pass file bytes.")
+async def asset(input: Asset):
+    if (input.operation == "prepare" and input.transfer != "host") or (input.operation == "fetch" and not input.transfer):
+        return result({"gap": "private-transfer-unavailable"})
+    response = await input.request("generation/asset", body=input.payload("transfer"))
+    if input.operation == "fetch" and input.transfer == "resource":
+        response["uri"] = "arc-generation://private" + response.pop("transferPath")
+    return result(response)
+
+
+async def read_asset(uri: str):
+    match = re.fullmatch(r"arc-generation://private/projects/([a-f0-9-]{36})/generation/transfer/([a-f0-9-]{36})", uri)
+    if not match:
+        raise ValueError("Invalid private generation resource.")
+    project, transfer = map(UUID, match.groups())
+    data, mime, _ = await arc_todo_client.download(f"/projects/{project}/generation/transfer/{transfer}")
+    return [ReadResourceContents(content=data, mime_type=mime)]

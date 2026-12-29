@@ -214,6 +214,20 @@ def build_mcp_server(
 
     server = Server(name)
 
+    if "generation_asset" in enabled_tools:
+        @server.list_resources()
+        async def list_generation_resources():
+            # Advertise resources/read without enumerating private handles.
+            return []
+
+        @server.read_resource()
+        async def read_generation_resource(uri):
+            token = _caller_token_from_request(server, tool_name="generation_asset")
+            if not token:
+                raise ValueError("Caller authentication required.")
+            with caller_token_scope(token):
+                return await app.tools.generation.read_asset(str(uri))
+
     @server.list_tools()
     async def list_tools() -> list[Tool]:
         authenticated = _caller_token_from_request(server) is not None
