@@ -1079,7 +1079,12 @@ async def test_verification_plan_opt_in(api_client):
     base = f"http://api.test/organizations/{scope['organization_id']}/projects/{scope['project_id']}/tasks"
     data = {"id": task, "verificationPlan": {"version": 1},
             "verificationCoverage": {"version": 1, "gaps": ["changed"]}}
-    outcomes = [dict(key="save", expected="Saved", forbidden="Lost", manual="Reload")]
+    outcomes = [dict(key="save", expected="Saved", forbidden="Lost", manual="Reload"),
+                dict(key="priority", expected="First", forbidden="Lost", manual="Check priority",
+                     reviewIntent={"mode": "interact", "prompt": "Where would you look for new mail?"}),
+                dict(key="pagination", expected="More", forbidden="Duplicates", manual="Next page",
+                     reviewIntent={"mode": "none"})]
+    data["verificationPlan"]["outcomes"] = outcomes
     fields = dict(verification_plan_version=1, verification_outcomes=outcomes)
     post = respx.post(base).respond(201, json=data)
     patch = respx.patch(f"{base}/{task}").respond(200, json=data)
@@ -1098,3 +1103,10 @@ async def test_verification_plan_opt_in(api_client):
     assert json.loads(await get_task(GetTaskInput(
         **scope, task_id=task, include="ack"))) == {"id": task}
     assert not get.calls[1].request.url.params
+    with pytest.raises(ValueError, match="legacy checklist"):
+        await update_task(UpdateTaskInput(**scope, task_id=task, test_description="replace", **fields))
+    assert patch.call_count == 1
+    with pytest.raises(ValueError, match="one product question"):
+        UpdateTaskInput(**scope, task_id=task, verification_plan_version=1, verification_outcomes=[
+            {**outcomes[1], "reviewIntent": {"mode": "interact", "prompt": "First? Second?"}}
+        ])

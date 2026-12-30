@@ -299,9 +299,34 @@ class VerificationInput(BaseModel):
             return data
 
 
+class ReviewIntent(BaseModel, extra="forbid"):
+    mode: Literal["observe", "interact", "explore", "none"]
+    prompt: str | None = Field(default=None, max_length=500, description="One short product question, no instructions or answers.")
+    maxSteps: int | None = Field(default=None, strict=True, gt=0)
+
+    @model_validator(mode="after")
+    def check_intent(self):
+        if (self.mode == "explore") != (self.maxSteps is not None):
+            raise ValueError("Only exploration needs a step limit")
+        if self.mode == "none":
+            if self.prompt is not None:
+                raise ValueError("No question for technical checks")
+        elif not self.prompt or not self.prompt.strip().endswith("?") or self.prompt.count("?") != 1:
+            raise ValueError("Ask one product question")
+        return self
+
+
+class VerificationOutcome(BaseModel, extra="forbid"):
+    key: str
+    expected: str
+    forbidden: str
+    manual: str
+    reviewIntent: ReviewIntent | None = None
+
+
 class VerificationWriteInput(VerificationInput):
     if VERIFICATION_ENABLED:
-        verification_outcomes: list[dict[str, str]] | None = Field(
+        verification_outcomes: list[VerificationOutcome] | None = Field(
             default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
         )
 

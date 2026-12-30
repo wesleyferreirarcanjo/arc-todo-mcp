@@ -421,7 +421,10 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
     if VERIFICATION_ENABLED and input.verification_outcomes is not None:
         if input.verification_plan_version is None:
             raise ValueError("verification_outcomes requires verification_plan_version")
-        body["verificationOutcomes"] = input.verification_outcomes
+        body["verificationOutcomes"] = [item.model_dump(exclude_none=True) for item in input.verification_outcomes]
+        if isinstance(input, UpdateTaskInput) and any(item.reviewIntent for item in input.verification_outcomes):
+            if input.test_description is not None or input.qa_checklist_state is not None:
+                raise ValueError("Draft review separately from legacy checklist changes")
     if input.test_description is not None:
         body["testDescription"] = input.test_description
     if input.status is not None:
