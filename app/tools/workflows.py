@@ -51,6 +51,10 @@ class Project(CallerTokenInput):
         })
 
 
+class TestCommit(Project):
+    commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+
+
 class VerificationTask(Project):
     task_id: UUID
 
@@ -177,6 +181,18 @@ def pick(data, fields):
 
 
 result = arc_todo_client.format_result
+
+
+@workflow("tests", 19, TestCommit, "List reviewed project journeys at a full Git commit without importing them.")
+async def workflow_tests(input: TestCommit):
+    rows = await input.request("workflows/tests", params=input.payload())
+    return result([pick(row, ("journeyId", "intent")) for row in rows])
+
+
+@workflow("export_preview", 30, Revision, "Preview a portable workflow revision without changing Git or publication.")
+async def workflow_export_preview(input: Revision):
+    row = await input.request(f"workflows/{input.id}/revisions/{input.revision}/export-preview")
+    return result(pick(row, ("version", "projectId", "workflowId", "revision", "draft")))
 
 
 @workflow("verification_capabilities", 18, VerificationTask, "Read verification permissions for a project task without starting a check.")

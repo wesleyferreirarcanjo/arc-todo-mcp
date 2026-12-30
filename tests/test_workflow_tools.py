@@ -39,6 +39,22 @@ async def test_verification_capabilities():
 
 
 @respx.mock
+async def test_pinned_tests_and_read_only_preview():
+    commit = "a" * 40
+    route = respx.get(base + "/workflows/tests", params={"commit": commit}).respond(
+        json=[{"journeyId": "cart", "intent": "Checkout", "internal": "hidden"}])
+    preview = respx.get(f"{base}/workflows/{run}/revisions/1/export-preview").respond(
+        json={"draft": {"journey": "Checkout"}, "internal": "hidden"})
+    with caller_token_scope("caller"):
+        with pytest.raises(ValidationError):
+            await call("tests", commit="HEAD")
+        assert json.loads(await call("tests", commit=commit)) == [{"journeyId": "cart", "intent": "Checkout"}]
+        assert json.loads(await call("export_preview", id=run, revision=1)) == {"draft": {"journey": "Checkout"}}
+    assert route.call_count == preview.call_count == 1
+    assert route.calls[0].request.headers["Authorization"] == "Bearer caller"
+
+
+@respx.mock
 async def test_checkout_search():
     summary = {"workflowId": run, "name": "Forma Guest checkout"}
     route = respx.get(base + "/workflows").respond(json={
