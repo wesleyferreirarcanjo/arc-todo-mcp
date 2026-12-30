@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.arc_todo_client import ArcTodoApiError, arc_todo_client
 from app.board_scope import resolve_board_scope
-from app.tool_registry import CallerTokenInput, register_tool
+from app.tool_registry import VERIFICATION_ENABLED, CallerTokenInput, register_tool
 
 Ref = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:/-]{1,200}$")]
 
@@ -169,10 +169,12 @@ class Recommend(Project):
     impactId: UUID
 
 
-def workflow(name, order, model, description):
+def workflow(name, order, model, description, *, verification=False):
+    if verification and not VERIFICATION_ENABLED:
+        return lambda handler: handler
     return register_tool(
         key="workflow_" + name, group="qa", display_name="Workflow " + name.replace("_", " "),
-        sort_order=250 + order, input_model=model, description=description,
+        sort_order=250 + order, input_model=model, description=description, default_enabled=not verification,
     )
 
 
@@ -183,19 +185,19 @@ def pick(data, fields):
 result = arc_todo_client.format_result
 
 
-@workflow("tests", 19, TestCommit, "List reviewed project journeys at a full Git commit without importing them.")
+@workflow("tests", 19, TestCommit, "List reviewed project journeys at a full Git commit without importing them.", verification=True)
 async def workflow_tests(input: TestCommit):
     rows = await input.request("workflows/tests", params=input.payload())
     return result([pick(row, ("journeyId", "intent")) for row in rows])
 
 
-@workflow("export_preview", 30, Revision, "Preview a portable workflow revision without changing Git or publication.")
+@workflow("export_preview", 30, Revision, "Preview a portable workflow revision without changing Git or publication.", verification=True)
 async def workflow_export_preview(input: Revision):
     row = await input.request(f"workflows/{input.id}/revisions/{input.revision}/export-preview")
     return result(pick(row, ("version", "projectId", "workflowId", "revision", "draft")))
 
 
-@workflow("verification_capabilities", 18, VerificationTask, "Read verification permissions for a project task without starting a check.")
+@workflow("verification_capabilities", 18, VerificationTask, "Read verification permissions for a project task without starting a check.", verification=True)
 async def workflow_verification_capabilities(input: VerificationTask):
     data = await input.request(f"qa-runs/verification/{input.task_id}")
     return result(pick(data, ("mode", "version", "repository", "guidedReview", "legacyFallback",

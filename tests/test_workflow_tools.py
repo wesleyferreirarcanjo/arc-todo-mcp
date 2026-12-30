@@ -1,4 +1,5 @@
 import json
+import os
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.asyncio
 project = str(uuid4())
 run = str(uuid4())
 base = f"http://api.test/projects/{project}"
+verification = os.getenv("ARC_QA_VERIFICATION") == "on"
 tools = {t.key: t for t in MCP_TOOL_REGISTRY}
 
 
@@ -26,6 +28,14 @@ async def call(name, **args):
     return await tool.handler(tool.input_model(project_id=project, **args))
 
 
+async def test_verification_registry():
+    names = {"workflow_verification_capabilities", "workflow_tests", "workflow_export_preview"}
+    assert names.intersection(tools) == (names if verification else set())
+    if verification:
+        assert all(not tools[name].default_enabled for name in names)
+
+
+@pytest.mark.skipif(not verification, reason="isolated verification only")
 @respx.mock
 async def test_verification_capabilities():
     fields = dict(mode="classic", canTransition=False, legacyFallback=True, epoch=0, version=None)
@@ -38,6 +48,7 @@ async def test_verification_capabilities():
     assert route.calls[0].request.headers["Authorization"] == "Bearer caller"
 
 
+@pytest.mark.skipif(not verification, reason="isolated verification only")
 @respx.mock
 async def test_pinned_tests_and_read_only_preview():
     commit = "a" * 40

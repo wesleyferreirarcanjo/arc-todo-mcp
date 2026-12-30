@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from os import getenv
 from datetime import timezone
 from typing import Annotated, Any, Callable, Coroutine, Literal
 from uuid import UUID
@@ -216,7 +217,7 @@ class ListTasksInput(CallerTokenInput):
     include: str = Field(
         default="summary",
         description=(
-            "summary | plan (+business/code) | qa (+tests/checklist/bug) | full"
+            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
         ),
     )
 
@@ -283,8 +284,29 @@ class OptionalTaskScopeInput(CallerTokenInput):
     )
 
 
-class GetTaskInput(OptionalTaskScopeInput):
-    verification_plan_version: Literal[1] | None = None
+VERIFICATION_ENABLED = getenv("ARC_QA_VERIFICATION") == "on"
+
+
+class VerificationInput(BaseModel):
+    if VERIFICATION_ENABLED:
+        verification_plan_version: Literal[1] | None = None
+    else:
+        @model_validator(mode="before")
+        @classmethod
+        def reject_verification(cls, data):
+            if isinstance(data, dict) and {"verification_plan_version", "verification_outcomes"}.intersection(data):
+                raise ValueError("Verification disabled")
+            return data
+
+
+class VerificationWriteInput(VerificationInput):
+    if VERIFICATION_ENABLED:
+        verification_outcomes: list[dict[str, str]] | None = Field(
+            default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
+        )
+
+
+class GetTaskInput(OptionalTaskScopeInput, VerificationInput):
     include: str = Field(
         default="plan",
         description=(
@@ -348,7 +370,7 @@ class MoveTaskInput(OptionalTaskScopeInput):
     )
 
 
-class CreateTaskInput(CallerTokenInput):
+class CreateTaskInput(CallerTokenInput, VerificationWriteInput):
     organization_id: str | None = Field(
         default=None,
         description="Organization UUID or slug. Optional when project is an acronym/slug.",
@@ -370,10 +392,6 @@ class CreateTaskInput(CallerTokenInput):
     plan_code_description: str | None = Field(
         default=None,
         description="Technical execution plan for agents or developers",
-    )
-    verification_plan_version: Literal[1] | None = None
-    verification_outcomes: list[dict[str, str]] | None = Field(
-        default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
     )
     test_description: str | None = Field(
         default=None,
@@ -400,12 +418,13 @@ class CreateTaskInput(CallerTokenInput):
     include: str = Field(
         default="ack",
         description=(
-            "ack (default) | summary | plan | qa | full"
+            "Response shape: ack | summary | plan | qa | full. Default ack "
+            "(id/title/status only)."
         ),
     )
 
 
-class UpdateTaskInput(OptionalTaskScopeInput):
+class UpdateTaskInput(OptionalTaskScopeInput, VerificationWriteInput):
     title: str | None = None
     description: str | None = None
     business_description: str | None = Field(
@@ -415,10 +434,6 @@ class UpdateTaskInput(OptionalTaskScopeInput):
     plan_code_description: str | None = Field(
         default=None,
         description="Technical execution plan for agents or developers",
-    )
-    verification_plan_version: Literal[1] | None = None
-    verification_outcomes: list[dict[str, str]] | None = Field(
-        default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
     )
     test_description: str | None = Field(
         default=None,
@@ -469,7 +484,8 @@ class UpdateTaskInput(OptionalTaskScopeInput):
     include: str = Field(
         default="ack",
         description=(
-            "ack (default) | summary | plan | qa | full Do not use this tool to only change status — use move_task."
+            "Response shape: ack | summary | plan | qa | full. Default ack "
+            "(id/title/status only). Do not use this tool to only change status — use move_task."
         ),
     )
 

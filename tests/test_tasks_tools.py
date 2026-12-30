@@ -1058,9 +1058,21 @@ def test_create_task_input_has_no_bug_or_checklist_fields():
         assert field not in CreateTaskInput.model_fields
         assert field in UpdateTaskInput.model_fields
 
+
+def test_classic_task_schema():
+    from os import getenv
+    if getenv("ARC_QA_VERIFICATION") != "on":
+        for model in (GetTaskInput, CreateTaskInput, UpdateTaskInput):
+            assert not any(key.startswith("verification_") for key in model.model_fields)
+            with pytest.raises(ValueError, match="Verification disabled"):
+                model(verification_plan_version=1)
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_verification_plan_opt_in(api_client):
+    if "verification_plan_version" not in GetTaskInput.model_fields:
+        pytest.skip("isolated verification only")
     scope = dict(organization_id="11111111-1111-4111-8111-111111111111",
                  project_id="22222222-2222-4222-8222-222222222222")
     task = "33333333-3333-4333-8333-333333333333"

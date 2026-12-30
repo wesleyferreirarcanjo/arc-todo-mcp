@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.tool_registry import VERIFICATION_ENABLED
+
 INCLUDE_ACK = "ack"
 INCLUDE_SUMMARY = "summary"
 INCLUDE_PLAN = "plan"
@@ -49,7 +51,7 @@ SUMMARY_KEYS = (
     "subtaskProgress",
 )
 
-VERIFICATION_KEYS = ("verificationPlan", "verificationCoverage")
+VERIFICATION_KEYS = ("verificationPlan", "verificationCoverage") if VERIFICATION_ENABLED else ()
 
 PLAN_KEYS = SUMMARY_KEYS + VERIFICATION_KEYS + (
     "businessDescription", "planCodeDescription", "reviewOnly", "findingId", "auditId", "revision",

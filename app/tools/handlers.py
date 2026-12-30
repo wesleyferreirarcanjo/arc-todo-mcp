@@ -12,6 +12,7 @@ from app.caller_auth import normalize_caller_token
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
+    VERIFICATION_ENABLED,
     AddTaskCommentInput,
     ApplyDesignOpsInput,
     CreateDesignInput,
@@ -415,9 +416,9 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
         body["businessDescription"] = input.business_description
     if input.plan_code_description is not None:
         body["planCodeDescription"] = input.plan_code_description
-    if input.verification_plan_version is not None:
+    if VERIFICATION_ENABLED and input.verification_plan_version is not None:
         body["verificationPlanVersion"] = input.verification_plan_version
-    if input.verification_outcomes is not None:
+    if VERIFICATION_ENABLED and input.verification_outcomes is not None:
         if input.verification_plan_version is None:
             raise ValueError("verification_outcomes requires verification_plan_version")
         body["verificationOutcomes"] = input.verification_outcomes
@@ -542,7 +543,7 @@ async def get_task(input: GetTaskInput) -> str:
     data = await arc_todo_client.request(
         "GET",
         f"/organizations/{org_id}/projects/{project_id}/tasks/{task_id}",
-        params={"verificationPlanVersion": 1} if input.verification_plan_version else None,
+        params={"verificationPlanVersion": 1} if VERIFICATION_ENABLED and input.verification_plan_version else None,
     )
     include = normalize_include(input.include, "plan")
     return arc_todo_client.format_result(project_payload(data, include))
