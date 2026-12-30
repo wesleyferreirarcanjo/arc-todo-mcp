@@ -49,12 +49,14 @@ SUMMARY_KEYS = (
     "subtaskProgress",
 )
 
-PLAN_KEYS = SUMMARY_KEYS + (
+VERIFICATION_KEYS = ("verificationPlan", "verificationCoverage")
+
+PLAN_KEYS = SUMMARY_KEYS + VERIFICATION_KEYS + (
     "businessDescription", "planCodeDescription", "reviewOnly", "findingId", "auditId", "revision",
     "evidenceRefs", "occurrences", "reviewDecision", "reviewFacts", "componentScope",
 )
 
-QA_KEYS = SUMMARY_KEYS + (
+QA_KEYS = SUMMARY_KEYS + VERIFICATION_KEYS + (
     "testDescription",
     "qaChecklistState",
     "qaChecklistProgress",

@@ -216,7 +216,7 @@ class ListTasksInput(CallerTokenInput):
     include: str = Field(
         default="summary",
         description=(
-            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
+            "summary | plan (+business/code) | qa (+tests/checklist/bug) | full"
         ),
     )
 
@@ -284,6 +284,7 @@ class OptionalTaskScopeInput(CallerTokenInput):
 
 
 class GetTaskInput(OptionalTaskScopeInput):
+    verification_plan_version: Literal[1] | None = None
     include: str = Field(
         default="plan",
         description=(
@@ -370,6 +371,10 @@ class CreateTaskInput(CallerTokenInput):
         default=None,
         description="Technical execution plan for agents or developers",
     )
+    verification_plan_version: Literal[1] | None = None
+    verification_outcomes: list[dict[str, str]] | None = Field(
+        default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
+    )
     test_description: str | None = Field(
         default=None,
         description="Verification steps for Dev Test, QA Test, and final checks",
@@ -395,8 +400,7 @@ class CreateTaskInput(CallerTokenInput):
     include: str = Field(
         default="ack",
         description=(
-            "Response shape: ack | summary | plan | qa | full. Default ack "
-            "(id/title/status only)."
+            "ack (default) | summary | plan | qa | full"
         ),
     )
 
@@ -411,6 +415,10 @@ class UpdateTaskInput(OptionalTaskScopeInput):
     plan_code_description: str | None = Field(
         default=None,
         description="Technical execution plan for agents or developers",
+    )
+    verification_plan_version: Literal[1] | None = None
+    verification_outcomes: list[dict[str, str]] | None = Field(
+        default=None, description="v1 draft. Each has stable key, expected, forbidden, manual."
     )
     test_description: str | None = Field(
         default=None,
@@ -461,8 +469,7 @@ class UpdateTaskInput(OptionalTaskScopeInput):
     include: str = Field(
         default="ack",
         description=(
-            "Response shape: ack | summary | plan | qa | full. Default ack "
-            "(id/title/status only). Do not use this tool to only change status — use move_task."
+            "ack (default) | summary | plan | qa | full Do not use this tool to only change status — use move_task."
         ),
     )
 

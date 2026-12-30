@@ -415,6 +415,12 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
         body["businessDescription"] = input.business_description
     if input.plan_code_description is not None:
         body["planCodeDescription"] = input.plan_code_description
+    if input.verification_plan_version is not None:
+        body["verificationPlanVersion"] = input.verification_plan_version
+    if input.verification_outcomes is not None:
+        if input.verification_plan_version is None:
+            raise ValueError("verification_outcomes requires verification_plan_version")
+        body["verificationOutcomes"] = input.verification_outcomes
     if input.test_description is not None:
         body["testDescription"] = input.test_description
     if input.status is not None:
@@ -536,6 +542,7 @@ async def get_task(input: GetTaskInput) -> str:
     data = await arc_todo_client.request(
         "GET",
         f"/organizations/{org_id}/projects/{project_id}/tasks/{task_id}",
+        params={"verificationPlanVersion": 1} if input.verification_plan_version else None,
     )
     include = normalize_include(input.include, "plan")
     return arc_todo_client.format_result(project_payload(data, include))

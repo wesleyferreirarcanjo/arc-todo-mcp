@@ -1057,3 +1057,32 @@ def test_create_task_input_has_no_bug_or_checklist_fields():
     for field in ("is_bug", "bug_reason", "qa_checklist_state"):
         assert field not in CreateTaskInput.model_fields
         assert field in UpdateTaskInput.model_fields
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_verification_plan_opt_in(api_client):
+    scope = dict(organization_id="11111111-1111-4111-8111-111111111111",
+                 project_id="22222222-2222-4222-8222-222222222222")
+    task = "33333333-3333-4333-8333-333333333333"
+    base = f"http://api.test/organizations/{scope['organization_id']}/projects/{scope['project_id']}/tasks"
+    data = {"id": task, "verificationPlan": {"version": 1},
+            "verificationCoverage": {"version": 1, "gaps": ["changed"]}}
+    outcomes = [dict(key="save", expected="Saved", forbidden="Lost", manual="Reload")]
+    fields = dict(verification_plan_version=1, verification_outcomes=outcomes)
+    post = respx.post(base).respond(201, json=data)
+    patch = respx.patch(f"{base}/{task}").respond(200, json=data)
+    get = respx.get(f"{base}/{task}").respond(200, json=data)
+    assert json.loads(await create_task(CreateTaskInput(
+        **scope, title="Save", include="plan", **fields))) == data
+    assert json.loads(await update_task(UpdateTaskInput(
+        **scope, task_id=task, include="qa", **fields))) == data
+    for route in [post, patch]:
+        body = json.loads(route.calls[0].request.content)
+        assert body["verificationPlanVersion"] == 1
+        assert body["verificationOutcomes"] == outcomes
+    assert json.loads(await get_task(GetTaskInput(
+        **scope, task_id=task, verification_plan_version=1))) == data
+    assert get.calls[0].request.url.params["verificationPlanVersion"] == "1"
+    assert json.loads(await get_task(GetTaskInput(
+        **scope, task_id=task, include="ack"))) == {"id": task}
+    assert not get.calls[1].request.url.params
