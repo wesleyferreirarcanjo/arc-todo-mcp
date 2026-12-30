@@ -27,6 +27,18 @@ async def call(name, **args):
 
 
 @respx.mock
+async def test_verification_capabilities():
+    fields = dict(mode="classic", canTransition=False, legacyFallback=True, epoch=0, version=None)
+    route = respx.get(f"{base}/qa-runs/verification/{run}").respond(json={**fields, "private": "hidden"})
+    with caller_token_scope("caller"):
+        assert json.loads(await call("verification_capabilities", task_id=run)) == fields
+        with pytest.raises(ValidationError):
+            await call("verification_capabilities", task_id=run, mode="automated")
+    assert route.call_count == 1
+    assert route.calls[0].request.headers["Authorization"] == "Bearer caller"
+
+
+@respx.mock
 async def test_checkout_search():
     summary = {"workflowId": run, "name": "Forma Guest checkout"}
     route = respx.get(base + "/workflows").respond(json={

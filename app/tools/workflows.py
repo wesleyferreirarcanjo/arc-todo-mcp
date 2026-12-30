@@ -51,6 +51,10 @@ class Project(CallerTokenInput):
         })
 
 
+class VerificationTask(Project):
+    task_id: UUID
+
+
 class Page(Project):
     cursor: str | None = Field(None, max_length=4096)
 
@@ -173,6 +177,13 @@ def pick(data, fields):
 
 
 result = arc_todo_client.format_result
+
+
+@workflow("verification_capabilities", 18, VerificationTask, "Read verification permissions for a project task without starting a check.")
+async def workflow_verification_capabilities(input: VerificationTask):
+    data = await input.request(f"qa-runs/verification/{input.task_id}")
+    return result(pick(data, ("mode", "version", "repository", "guidedReview", "legacyFallback",
+                              "canTransition", "epoch", "eligibility", "stopped")))
 
 
 @workflow("list", 0, Search, "Search project workflow summaries. Use revisionId to run, workflowId and revision to read.")
