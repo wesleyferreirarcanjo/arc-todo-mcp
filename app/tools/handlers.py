@@ -438,7 +438,7 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
     if input.category is not None:
         body["category"] = input.category
     if input.metadata is not None:
-        body["metadata"] = input.metadata
+        body["metadata"] = input.metadata.model_dump(exclude_unset=True)
     if isinstance(input, UpdateTaskInput):
         if input.is_bug is not None:
             body["isBug"] = input.is_bug

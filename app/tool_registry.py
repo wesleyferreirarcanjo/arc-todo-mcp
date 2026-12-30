@@ -395,6 +395,48 @@ class MoveTaskInput(OptionalTaskScopeInput):
     )
 
 
+ReviewText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class ReviewCheckpoint(BaseModel, extra="forbid"):
+    id: ReviewText
+    preparation: ReviewText
+    stoppingPoint: ReviewText
+    humanDecision: ReviewText
+    acceptanceCriteria: ReviewText
+    continuation: ReviewText
+
+    @field_validator("*")
+    @classmethod
+    def plain_text(cls, value: str) -> str:
+        if any(marker in value.lower() for marker in ("://", "www.", "javascript:", "data:", "<", ">")) or any(ord(c) < 32 for c in value):
+            raise ValueError("Use plain text without links or markup")
+        return value
+
+
+class TaskReviewWorkflow(BaseModel, extra="forbid"):
+    workflowId: Literal["manual", "fictional-inbox"]
+    revision: Literal["manual-v1", "postinfinito-inbox-v1"]
+    steps: list[ReviewCheckpoint] = Field(min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def registered_steps(self):
+        manual = self.workflowId == "manual"
+        expected = [f"step-{i+1}" for i in range(len(self.steps))] if manual else ["priority", "discovery"]
+        if self.revision != ("manual-v1" if manual else "postinfinito-inbox-v1") or [s.id for s in self.steps] != expected:
+            raise ValueError("Use the registered revision and ordered checkpoint IDs")
+        return self
+
+
+class TaskMetadata(BaseModel, extra="allow"):
+    reviewWorkflow: TaskReviewWorkflow | None = Field(
+        default=None, description="Optional display-only plan. Use manual/manual-v1 with step-1 through step-10, "
+        "or fictional-inbox/postinfinito-inbox-v1 with priority then discovery in the configured project. "
+        "Never include actions or URLs. Omit to preserve, null to clear. A plan grants no browser access. "
+        "All serialized task metadata combined must fit 16,384 UTF-16 code units.",
+    )
+
+
 class CreateTaskInput(CallerTokenInput, VerificationWriteInput):
     organization_id: str | None = Field(
         default=None,
@@ -433,7 +475,7 @@ class CreateTaskInput(CallerTokenInput, VerificationWriteInput):
         default="other",
         description="coding | meeting | design | marketing | other",
     )
-    metadata: dict[str, Any] | None = Field(
+    metadata: TaskMetadata | None = Field(
         default=None,
         description=(
             "Structured metadata. For coding tasks: repositoryUrl, branch, commits, "
@@ -475,7 +517,7 @@ class UpdateTaskInput(OptionalTaskScopeInput, VerificationWriteInput):
         default=None,
         description="coding | meeting | design | marketing | other",
     )
-    metadata: dict[str, Any] | None = Field(
+    metadata: TaskMetadata | None = Field(
         default=None,
         description=(
             "Structured metadata. For coding tasks: repositoryUrl, branch, commits, "

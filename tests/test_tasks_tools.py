@@ -8,6 +8,7 @@ from mcp.types import ListToolsRequest
 from app.arc_todo_client import arc_todo_client
 from app.mcp_server import build_mcp_server
 from app.tools.handlers import (
+    _task_body,
     create_task,
     delete_project,
     download_task_evidence,
@@ -41,6 +42,19 @@ from app.tool_registry import (
     SetCallerAuthInput,
     UpdateTaskInput,
 )
+
+
+def test_review_workflow_metadata():
+    step = dict(id="step-1", preparation="Prepare", stoppingPoint="Open", humanDecision="Ready?",
+                acceptanceCriteria="Visible", continuation="Finish")
+    plan = dict(workflowId="manual", revision="manual-v1", steps=[step])
+    def create(value):
+        return _task_body(CreateTaskInput(title="Plan", metadata={"reviewWorkflow": value}))
+    assert create(plan)["metadata"]["reviewWorkflow"] == plan
+    assert _task_body(CreateTaskInput(title="Plain", metadata={"branch": "x"}))["metadata"] == {"branch": "x"}
+    for bad in [dict(plan, actions=[]), dict(plan, revision="unknown"), dict(plan, steps=[dict(step, preparation="https://example.org")])]:
+        with pytest.raises(ValueError):
+            create(bad)
 
 
 @pytest.mark.asyncio
