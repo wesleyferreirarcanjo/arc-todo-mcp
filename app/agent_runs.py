@@ -3,8 +3,10 @@ Stop/Redirect messages the user queued for it (BR-AGENT-01, BR-AGENT-03)."""
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
 from typing import Any
 
 from mcp.types import TextContent
@@ -22,6 +24,25 @@ HEARTBEAT_TIMEOUT_S = 5.0
 MESSAGE_PREFIX = "[Arc Todo · message from the user]"
 
 
+_caller: ContextVar[tuple[str | None, str]] = ContextVar("mcp_caller", default=(None, "Agent"))
+
+
+@contextlib.contextmanager
+def caller_scope(session_id: str | None, agent_name: str) -> Iterator[None]:
+    """Lets a handler know which MCP session and agent called it."""
+    token = _caller.set((session_id, agent_name))
+    try:
+        yield
+    finally:
+        _caller.reset(token)
+
+
+def mcp_caller() -> dict[str, str]:
+    """Who is calling, as the API's run fields. The agent never types them."""
+    session_id, agent_name = _caller.get()
+    return {"mcp_session_id": session_id or f"agent:{agent_name}", "agent_name": agent_name}
+
+
 def _text(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
@@ -35,7 +56,9 @@ def refs_from_arguments(arguments: Mapping[str, Any] | None) -> dict[str, str]:
     candidates = {
         "organization_id": _text(args.get("organization_id")),
         "project": _text(args.get("project")) or _text(args.get("project_id")),
-        "task_id": _text(args.get("task_id")) or _text(args.get("task_ref")),
+        "task_id": _text(args.get("task_id"))
+        or _text(args.get("goal_id"))
+        or _text(args.get("task_ref")),
         "page_id": _text(args.get("page_id")),
     }
     return {key: value for key, value in candidates.items() if value}
@@ -69,7 +92,7 @@ async def heartbeat(
             "POST",
             "/agent-runs/heartbeat",
             json_body={
-                "mcp_session_id": session_id or f"agent:{agent_name}",
+                "mcp_session_id": session_id or f"agent:{agent_name}",  # as mcp_caller()
                 "agent_name": agent_name,
                 "tool": tool,
                 **refs,

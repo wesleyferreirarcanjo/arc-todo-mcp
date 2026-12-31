@@ -18,6 +18,7 @@ def test_refs_from_arguments_keeps_named_refs():
         {"organization_id": "o1", "project_id": "p1", "page_id": "pg", "task_ref": "#arc-2", "ops": []}
     ) == {"organization_id": "o1", "project": "p1", "task_id": "#arc-2", "page_id": "pg"}
     assert refs_from_arguments({"project": "  ", "task_id": 3}) == {}
+    assert refs_from_arguments({"goal_id": "#arc-7"}) == {"task_id": "#arc-7"}
 
 
 async def _call_get_task(monkeypatch, heartbeat_reply):
@@ -69,3 +70,55 @@ async def test_call_tool_formats_stop(monkeypatch, caller_auth):
 async def test_call_tool_unchanged_when_heartbeat_fails(monkeypatch, caller_auth):
     content, sent = await _call_get_task(monkeypatch, ArcTodoApiError("down", 503))
     assert len(content) == 1 and len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_report_job_carries_the_stop_message_and_the_goal(monkeypatch, caller_auth):
+    sent = {}
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/agent-runs/heartbeat":
+            sent["heartbeat"] = kwargs["json_body"]
+            return {"run_id": "r1", "messages": [{"kind": "stop", "text": "The user asked you to stop."}]}
+        if path == "/tasks/resolve":
+            return {"id": "g1", "organizationId": "o1", "projectId": "p1"}
+        sent[path] = kwargs.get("json_body")
+        return {}
+
+    monkeypatch.setattr(arc_todo_client, "request", fake_request)
+    monkeypatch.setattr(mcp_server, "_caller_token_from_request", lambda *a, **k: "token-abc")
+    server, _ = build_mcp_server({"report_job"})
+    arguments = {"goal_id": "#arc-9", "job_id": "#arc-10", "run_id": "r1", "state": "working"}
+    called = await server.request_handlers[CallToolRequest](
+        CallToolRequest(method="tools/call", params=CallToolRequestParams(name="report_job", arguments=arguments))
+    )
+
+    assert not called.root.isError, called.root.content
+    assert called.root.content[-1].text == f"{MESSAGE_PREFIX} STOP: The user asked you to stop."
+    assert sent["heartbeat"]["task_id"] == "#arc-9"
+    assert "/organizations/o1/projects/p1/goals/g1/report" in sent
+
+
+@pytest.mark.parametrize("agent", ["claude-code", "codex"])
+@pytest.mark.asyncio
+async def test_take_job_holds_under_the_name_of_the_calling_agent(monkeypatch, caller_auth, agent):
+    taken = {}
+
+    async def fake_request(method, path, **kwargs):
+        if path.endswith("/take"):
+            taken.update(kwargs["json_body"])
+            return {"none": "waits"}
+        if path == "/tasks/resolve":
+            return {"id": "g1", "organizationId": "o1", "projectId": "p1"}
+        return {}
+
+    monkeypatch.setattr(arc_todo_client, "request", fake_request)
+    monkeypatch.setattr(mcp_server, "_caller_token_from_request", lambda *a, **k: "token-abc")
+    monkeypatch.setattr(mcp_server, "_agent_name", lambda server: agent)
+    server, _ = build_mcp_server({"take_job"})
+    called = await server.request_handlers[CallToolRequest](
+        CallToolRequest(method="tools/call", params=CallToolRequestParams(name="take_job", arguments={"goal_id": "#arc-9"}))
+    )
+
+    assert not called.root.isError, called.root.content
+    assert taken == {"mcp_session_id": f"agent:{agent}", "agent_name": agent}

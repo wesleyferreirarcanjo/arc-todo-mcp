@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agent_runs import mcp_caller
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import last_board, remember_board, resolve_board_scope
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.tool_registry import (
     GetGoalInput,
     ListGoalsInput,
+    ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    TakeJobInput,
     register_tool,
 )
 
@@ -274,3 +277,80 @@ async def save_systems(input: SaveSystemsInput) -> str:
             entry["features"] = [await save(feature, entry["id"]) for feature in system.features]
         result.append(entry)
     return arc_todo_client.format_result(result)
+
+
+NOTHING_TO_TAKE = {
+    "all_held": "Other agents hold every open job.",
+    "waits": "This goal waits for another goal.",
+    "touches": "The free jobs touch the same files as a held job.",
+    "built_by_you": "You built part of this goal, so another agent must check it.",
+}
+
+
+async def _job_id(value: str) -> str:
+    """A job can be named by its number too."""
+    if is_uuid(value):
+        return value
+    return (await resolve_task_scope(arc_todo_client, value))["task_id"]
+
+
+@register_tool(
+    key="take_job",
+    group="goals",
+    display_name="Take job",
+    description="Call before working on a goal: holds one job (or the second check) for you.",
+    sort_order=39,
+    input_model=TakeJobInput,
+)
+async def take_job(input: TakeJobInput) -> str:
+    org_id, project_id, goal_id = await _goal_scope(input.goal_id, last_board())
+    remember_board(org_id, project_id)
+    path = f"{_project_path(org_id, project_id)}/goals/{goal_id}"
+    # The limits are read first: nothing may fail after a job is held.
+    goal = await arc_todo_client.request("GET", path)
+    body: dict[str, Any] = {
+        **mcp_caller(),
+        **input.model_dump(exclude_none=True, include={"agent_label", "check"}),
+    }
+    if input.job_id:
+        body["job_id"] = await _job_id(input.job_id)
+    taken = await arc_todo_client.request("POST", f"{path}/take", json_body=body)
+
+    reason = taken.get("none")
+    if reason:
+        why = NOTHING_TO_TAKE.get(reason, "There is nothing to take.")
+        return arc_todo_client.format_result({**taken, "why": f"{why} Take another goal, or stop."})
+
+    taken["limits"] = goal.get("limits") or []
+    notes = sorted(taken.get("notes") or [], key=lambda n: n.get("createdAt") or "")[-3:]
+    taken["notes"] = notes
+    if taken.get("check"):
+        taken["job_id"] = goal_id
+        taken["do"] = (
+            "Check each line. Send report_job with this job_id, one proof per call, then state done. "
+            "A false line: state stuck with a reason."
+        )
+    elif notes:
+        step_at = (taken.get("job") or {}).get("stepAt")
+        where = "Read the last note and continue" if step_at is None else f"Continue from step {step_at + 1}"
+        taken["continue"] = f"{where}. Do not redo finished steps."
+    return arc_todo_client.format_result(taken)
+
+
+@register_tool(
+    key="report_job",
+    group="goals",
+    display_name="Report job",
+    description="Call after each step (not each command), and when waiting, stuck or done.",
+    sort_order=40,
+    input_model=ReportJobInput,
+)
+async def report_job(input: ReportJobInput) -> str:
+    org_id, project_id, goal_id = await _goal_scope(input.goal_id, last_board())
+    remember_board(org_id, project_id)
+    body = input.model_dump(exclude_none=True, exclude={"goal_id", "arc_todo_token"})
+    body["job_id"] = await _job_id(input.job_id)
+    data = await arc_todo_client.request(
+        "POST", f"{_project_path(org_id, project_id)}/goals/{goal_id}/report", json_body=body
+    )
+    return arc_todo_client.format_result(data or {"ok": True})

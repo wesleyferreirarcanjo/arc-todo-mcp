@@ -4,16 +4,19 @@ import pytest
 import respx
 from httpx import Response
 
+from app.agent_runs import caller_scope
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import reset_last_board
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
     GetGoalInput,
     ListGoalsInput,
+    ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    TakeJobInput,
 )
-from app.tools.goals import get_goal, list_goals, save_goals, save_systems
+from app.tools.goals import get_goal, list_goals, report_job, save_goals, save_systems, take_job
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
@@ -198,3 +201,100 @@ async def test_save_systems_changes_by_name_and_creates_the_rest(api):
     assert json.loads(result) == [
         {"id": WEB, "name": "web", "features": [{"id": OTHER, "name": "Search"}]}
     ]
+
+
+JOB = "66666666-6666-6666-6666-666666666666"
+RUN = "77777777-7777-7777-7777-777777777777"
+TAKEN = {
+    "run_id": RUN,
+    "job": {"id": JOB, "title": "Build", "steps": ["Read", "Write", "Prove"], "stepAt": None},
+    "lines": [{"id": "l1", "text": "Works", "done": False}],
+    "rules": [{"text": "No passwords"}],
+    "notes": [],
+}
+
+
+def _goal_read(api, **goal):
+    api.get(f"{BASE}/goals/{GOAL}").mock(return_value=Response(200, json=goal))
+
+
+@pytest.mark.asyncio
+async def test_take_job_sends_the_mcp_caller_and_answers_the_work(api):
+    _goal_read(api, limits=["Do not deploy"])
+    route = api.post(f"{BASE}/goals/{GOAL}/take").mock(return_value=Response(200, json=TAKEN))
+
+    with caller_scope("session-1", "claude-code"):
+        answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12", agent_label="helper 1")))
+
+    assert _sent(route) == {
+        "mcp_session_id": "session-1", "agent_name": "claude-code", "agent_label": "helper 1",
+    }
+    assert answer == {**TAKEN, "limits": ["Do not deploy"]}
+
+
+@pytest.mark.asyncio
+async def test_take_job_with_a_note_says_where_to_continue_and_keeps_three_notes(api):
+    _goal_read(api, limits=[])
+    notes = [{"id": str(n), "createdAt": f"2026-01-0{n}", "kind": "handoff"} for n in (4, 2, 1, 3)]
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(
+        return_value=Response(200, json={**TAKEN, "job": {**TAKEN["job"], "stepAt": 1}, "notes": notes})
+    )
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))
+
+    assert answer["continue"].startswith("Continue from step 2.")
+    assert [n["id"] for n in answer["notes"]] == ["2", "3", "4"]
+
+
+@pytest.mark.asyncio
+async def test_take_job_for_the_second_check_tells_what_to_report(api):
+    _goal_read(api, limits=[])
+    route = api.post(f"{BASE}/goals/{GOAL}/take").mock(
+        return_value=Response(200, json={"check": True, "run_id": RUN, "lines": [], "rules": [], "notes": []})
+    )
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12", check=True)))
+
+    assert _sent(route)["check"] is True
+    assert answer["job_id"] == GOAL and "report_job" in answer["do"]
+
+
+@pytest.mark.asyncio
+async def test_take_job_with_nothing_to_take_says_why_and_what_to_do(api):
+    _goal_read(api, limits=[])
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(
+        return_value=Response(200, json={"none": "all_held", "holder": "codex"})
+    )
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))
+
+    assert answer["none"] == "all_held" and answer["holder"] == "codex"
+    assert "Take another goal, or stop." in answer["why"]
+
+
+@pytest.mark.asyncio
+async def test_report_job_sends_the_report(api):
+    route = api.post(f"{BASE}/goals/{GOAL}/report").mock(return_value=Response(204))
+
+    await report_job(
+        ReportJobInput(
+            goal_id="#arc-12", job_id=JOB, run_id=RUN, state="working", step="Write", step_at=1,
+            proof={"line_id": "l1", "text": "Test passes"},
+            note={"done": "Read", "next": "Write"},
+        )
+    )
+
+    assert _sent(route) == {
+        "job_id": JOB, "run_id": RUN, "state": "working", "step": "Write", "step_at": 1,
+        "proof": {"line_id": "l1", "text": "Test passes"},
+        "note": {"done": "Read", "next": "Write"},
+    }
+
+
+@pytest.mark.parametrize(
+    "state,message",
+    [("done", "Done needs a proof"), ("stuck", "Stuck needs a reason")],
+)
+def test_report_job_refuses_done_without_proof_and_stuck_without_reason(state, message):
+    with pytest.raises(ValueError, match=message):
+        ReportJobInput(goal_id="#arc-12", job_id=JOB, run_id=RUN, state=state)
