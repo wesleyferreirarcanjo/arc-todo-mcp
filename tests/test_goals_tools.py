@@ -7,17 +7,30 @@ from httpx import Response
 from app.agent_runs import caller_scope
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import reset_last_board
+from app.mcp_server import ON_DEMAND_KEYS
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
     AskPersonInput,
     GetGoalInput,
+    ImportGoalsInput,
     ListGoalsInput,
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    SortBacklogInput,
     TakeJobInput,
 )
-from app.tools.goals import ask_person, get_goal, list_goals, report_job, save_goals, save_systems, take_job
+from app.tools.goals import (
+    ask_person,
+    get_goal,
+    import_goals,
+    list_goals,
+    report_job,
+    save_goals,
+    save_systems,
+    sort_backlog,
+    take_job,
+)
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
@@ -134,7 +147,7 @@ async def test_save_goals_creates_and_changes_in_one_call(api):
         "items": [
             {
                 "title": "New one", "systemId": WEB, "featureId": LOGIN,
-                "after": [OTHER], "lines": ["Works"],
+                "after": [OTHER], "lines": ["Works"], "addedBy": "ai",
             }
         ]
     }
@@ -302,6 +315,53 @@ def test_report_job_refuses_done_without_proof_and_stuck_without_reason(state, m
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "extra", "path"),
+    [
+        ("preview", {}, "goals/import/preview"),
+        ("run", {}, "goals/import"),
+        ("undo", {"import_id": GOAL}, f"goals/import/{GOAL}/undo"),
+    ],
+)
+async def test_import_goals_calls_the_route_of_the_action(api, action, extra, path):
+    route = api.post(f"{BASE}/{path}").mock(return_value=Response(200, json={"cards": 3}))
+    result = await import_goals(ImportGoalsInput(project="arc", action=action, **extra))
+    assert route.called and json.loads(result) == {"cards": 3}
+
+
+def test_import_goals_is_on_demand_and_undo_names_the_import():
+    assert "import_goals" in ON_DEMAND_KEYS
+    with pytest.raises(ValueError, match="import_id"):
+        ImportGoalsInput(project="arc", action="undo")
+
+
+@pytest.mark.asyncio
+async def test_sort_backlog_sends_ids_and_only_suggests(api):
+    route = api.post(f"{BASE}/goals/sort").mock(
+        return_value=Response(201, json={"suggested": 1, "tips": 1})
+    )
+
+    await sort_backlog(
+        SortBacklogInput(
+            project="arc",
+            items=[{"goal_id": "#arc-12", "feature": "login", "size": "small", "place": "next", "why": "Quick"}],
+            tips=[{"kind": "same", "goal_ids": ["#arc-12", "#arc-13"], "ask": "Same?", "why": "Twins"}],
+        )
+    )
+
+    assert _sent(route) == {
+        "items": [
+            {
+                "goalId": GOAL, "systemId": WEB, "featureId": LOGIN,
+                "size": "small", "place": "next", "why": "Quick",
+            }
+        ],
+        "tips": [{"kind": "same", "goalIds": [GOAL, OTHER], "ask": "Same?", "why": "Twins"}],
+    }
+    assert [call.request.method for call in api.calls if call.request.method != "GET"] == ["POST"]
+
+
+@pytest.mark.asyncio
 async def test_ask_person_sends_the_question_as_an_agent(api):
     route = api.post(f"{BASE}/goals/{GOAL}/needs").mock(
         return_value=Response(201, json={"id": OTHER, "kind": "approve", "state": "open"})
@@ -314,4 +374,3 @@ async def test_ask_person_sends_the_question_as_an_agent(api):
     assert _sent(route) == {"kind": "approve", "body": body, "agent": "Claude"}
     assert route.calls[0].request.headers["x-arc-source"] == "mcp"
     assert json.loads(result)["state"] == "open"
-

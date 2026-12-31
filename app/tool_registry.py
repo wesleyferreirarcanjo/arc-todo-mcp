@@ -1205,11 +1205,46 @@ class SaveSystemsInput(CallerTokenInput):
     systems: list[GoalSystemItem] = Field(min_length=1)
 
 
+class SortItem(BaseModel, extra="forbid"):
+    goal_id: str
+    system: str | None = None
+    feature: str | None = None
+    size: Literal["small", "medium", "large"]
+    place: Literal["next", "later", "dropped"]
+    why: str
+
+
+class SortTip(BaseModel, extra="forbid"):
+    kind: Literal["same", "done", "split", "drop", "first"]
+    goal_ids: list[str] = Field(min_length=1, description="same: the first one stays.")
+    ask: str = Field(min_length=1)
+    why: str
+    parts: list[str] | None = Field(default=None, description="split: the new titles.")
+
+
+class SortBacklogInput(CallerTokenInput):
+    project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
+    items: list[SortItem] = Field(max_length=1000)
+    tips: list[SortTip] | None = None
+
+
 class TakeJobInput(CallerTokenInput):
     goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
     job_id: str | None = Field(default=None, description="Omit for the next free job.")
     agent_label: str | None = Field(default=None, max_length=60, description="Name each parallel helper.")
     check: bool | None = Field(default=None, description="Take the second check.")
+
+
+class ImportGoalsInput(CallerTokenInput):
+    project: str = Field(description="Project acronym, slug or name.")
+    action: Literal["preview", "run", "undo"]
+    import_id: str | None = Field(default=None, description="From run; needed by undo.")
+
+    @model_validator(mode="after")
+    def undo_names_the_import(self):
+        if self.action == "undo" and not (self.import_id or "").strip():
+            raise ValueError("Undo needs the import_id that run returned.")
+        return self
 
 
 class AskPersonInput(CallerTokenInput):

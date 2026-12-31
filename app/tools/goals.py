@@ -11,10 +11,12 @@ from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.tool_registry import (
     AskPersonInput,
     GetGoalInput,
+    ImportGoalsInput,
     ListGoalsInput,
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    SortBacklogInput,
     TakeJobInput,
     register_tool,
 )
@@ -218,7 +220,8 @@ async def save_goals(input: SaveGoalsInput) -> str:
         if goal_id:
             changes.append((index, f"{_project_path(goal_org, goal_project)}/goals/{goal_id}", body))
         else:
-            creates.append((index, body))
+            # Only the server says so, on create: the agent cannot choose who added a goal.
+            creates.append((index, {**body, "addedBy": "ai"}))
 
     # Changes first: repeating them after a failed create is harmless, the reverse is not.
     saved: dict[int, dict[str, Any]] = {}
@@ -280,6 +283,42 @@ async def save_systems(input: SaveSystemsInput) -> str:
             entry["features"] = [await save(feature, entry["id"]) for feature in system.features]
         result.append(entry)
     return arc_todo_client.format_result(result)
+
+
+@register_tool(
+    key="sort_backlog",
+    group="goals",
+    display_name="Sort backlog",
+    description="Suggest size, place and system for backlog goals, and tips. Moves nothing.",
+    sort_order=41,
+    input_model=SortBacklogInput,
+)
+async def sort_backlog(input: SortBacklogInput) -> str:
+    org_id, project_id = await _scope(input.project)
+
+    async def goal_id(value: str) -> str:
+        return (await _goal_scope(value, (org_id, project_id)))[2]
+
+    rows = None
+    if _needs_names(*(value for item in input.items for value in (item.system, item.feature))):
+        rows = await _systems(org_id, project_id)
+    items = []
+    for item in input.items:
+        body = item.model_dump(exclude_none=True)
+        _place_in_system(body, rows)
+        body["goalId"] = await goal_id(body.pop("goal_id"))
+        items.append(body)
+    tips = []
+    for tip in input.tips or []:
+        body = tip.model_dump(exclude_none=True)
+        body["goalIds"] = [await goal_id(value) for value in body.pop("goal_ids")]
+        tips.append(body)
+    data = await arc_todo_client.request(
+        "POST",
+        f"{_project_path(org_id, project_id)}/goals/sort",
+        json_body={"items": items, "tips": tips},
+    )
+    return arc_todo_client.format_result(data)
 
 
 NOTHING_TO_TAKE = {
@@ -363,11 +402,32 @@ async def report_job(input: ReportJobInput) -> str | list[TextContent]:
 
 
 @register_tool(
+    key="import_goals",
+    group="goals",
+    display_name="Import goals",
+    description=(
+        "Turn a project's old cards into goals. preview only reads. run and undo change the board: "
+        "call them only after the person saw the preview and agreed."
+    ),
+    sort_order=49,
+    input_model=ImportGoalsInput,
+)
+async def import_goals(input: ImportGoalsInput) -> str:
+    org_id, project_id = await _scope(input.project)
+    path = f"{_project_path(org_id, project_id)}/goals/import"
+    if input.action == "preview":
+        path += "/preview"
+    elif input.action == "undo":
+        path += f"/{input.import_id}/undo"
+    return arc_todo_client.format_result(await arc_todo_client.request("POST", path))
+
+
+@register_tool(
     key="ask_person",
     group="goals",
     display_name="Ask person",
     description="Ask only about money, real customers, data loss, taste or two equal paths.",
-    sort_order=41,
+    sort_order=42,
     input_model=AskPersonInput,
 )
 async def ask_person(input: AskPersonInput) -> str:
