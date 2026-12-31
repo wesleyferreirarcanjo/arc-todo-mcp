@@ -59,6 +59,7 @@ ON_DEMAND_KEYS = {
     "get_task_bug_flag",
     "list_organization_activity",
     "list_task_logs",
+    "publish_skill_inventory",
     "update_organization",
     "update_project",
     "update_project_qa_info",

@@ -8,7 +8,7 @@ from mcp.types import ImageContent, TextContent
 
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import last_board, remember_board, resolve_board_scope
-from app.caller_auth import normalize_caller_token
+from app.caller_auth import normalize_caller_token, require_caller_token
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
@@ -53,6 +53,7 @@ from app.tool_registry import (
     ListDesignComponentsInput,
     ListProjectWireframesInput,
     ProjectWireframeScopeInput,
+    PublishSkillInventoryInput,
     CallerTokenInput,
     GetNameSessionInput,
     UpdateNameSessionInput,
@@ -137,6 +138,23 @@ async def set_caller_auth(input: SetCallerAuthInput) -> str:
             "username": data.get("username") if isinstance(data, dict) else None,
         }
     )
+
+
+@register_tool(
+    key="publish_skill_inventory",
+    group="context",
+    display_name="Publish private skill inventory",
+    description="Save a v1 snapshot of skills, servers and tools for the signed-in user.",
+    sort_order=9,
+    input_model=PublishSkillInventoryInput,
+)
+async def publish_skill_inventory(input: PublishSkillInventoryInput) -> str:
+    require_caller_token()
+    data = await arc_todo_client.request(
+        "POST", "/skill-library/snapshots",
+        json_body=input.model_dump(mode="json", exclude_none=True, exclude={"arc_todo_token"}),
+    )
+    return arc_todo_client.format_result(data)
 
 
 @register_tool(

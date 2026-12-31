@@ -81,6 +81,77 @@ class EmptyInput(CallerTokenInput):
     pass
 
 
+InventoryId = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[\w.:-]+$")]
+InventoryMode = Literal["auto", "manual", "agent-only", "off", "missing", "unverified"]
+
+
+class InventoryAgentModes(BaseModel, extra="forbid"):
+    codex: InventoryMode
+    claude: InventoryMode
+    antigravity: InventoryMode
+
+
+class InventoryLink(BaseModel, extra="forbid"):
+    kind: Literal["skill", "server", "tool"]
+    sourceKey: str = Field(min_length=1, max_length=256)
+
+    @model_validator(mode="after")
+    def check_key(self):
+        if self.kind == "tool" and not any(sep in self.sourceKey[1:-1] for sep in ":/"):
+            raise ValueError("Tool key requires a server and tool name")
+        return self
+
+
+class InventoryEntry(InventoryLink):
+    name: str = Field(min_length=1, max_length=256)
+    provider: str = Field(min_length=1, max_length=256)
+    repository: str | None = Field(default=None, max_length=512)
+    filePath: str | None = Field(default=None, max_length=512, pattern=r"^[^:/\\][^:\\]*$")
+    summary: str = Field(max_length=2048)
+    tags: list[Annotated[str, StringConstraints(pattern=r"^[^,]+$", max_length=64)]] = Field(max_length=64)
+    usage: str | None = Field(default=None, max_length=4096)
+    instructions: str | None = Field(default=None, max_length=32768)
+    excerpt: bool | None = Field(default=None, strict=True)
+    links: list[InventoryLink] = Field(max_length=128)
+    agentModes: InventoryAgentModes
+    revision: InventoryId
+
+    @field_validator("filePath")
+    @classmethod
+    def relative_path(cls, value):
+        if value and {"", ".", ".."}.intersection(value.split("/")):
+            raise ValueError("Expected a source-relative file")
+        return value
+
+
+class InventoryPartition(BaseModel, extra="forbid"):
+    key: InventoryId
+    complete: bool = Field(strict=True)
+    entries: list[InventoryEntry] = Field(max_length=5000)
+
+
+class PublishSkillInventoryInput(CallerTokenInput, extra="forbid"):
+    schemaVersion: int = Field(strict=True, ge=1, le=1)
+    sourceId: InventoryId
+    revision: InventoryId
+    capturedAt: AwareDatetime
+    partitions: list[InventoryPartition] = Field(min_length=1, max_length=128)
+    requestId: UUID | None = None
+
+    @model_validator(mode="after")
+    def check_size(self):
+        if len({p.key for p in self.partitions}) != len(self.partitions):
+            raise ValueError("Duplicate inventory partition")
+        for partition in self.partitions:
+            if len({(e.kind, e.sourceKey) for e in partition.entries}) != len(partition.entries):
+                raise ValueError("Duplicate inventory entry")
+        if sum(len(p.entries) for p in self.partitions) > 5000:
+            raise ValueError("At most 5000 inventory entries")
+        if len(self.model_dump_json(exclude_none=True).encode()) > 2 * 1024 * 1024:
+            raise ValueError("Snapshot exceeds 2 MiB")
+        return self
+
+
 class SetCallerAuthInput(CallerTokenInput):
     token: str = Field(
         description=(
