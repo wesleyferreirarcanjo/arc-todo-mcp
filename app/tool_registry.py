@@ -1177,3 +1177,48 @@ class GoalSystemItem(BaseModel, extra="forbid"):
 class SaveSystemsInput(CallerTokenInput):
     project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
     systems: list[GoalSystemItem] = Field(min_length=1)
+
+
+class TakeJobInput(CallerTokenInput):
+    goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
+    job_id: str | None = Field(default=None, description="Omit for the next free job.")
+    agent_label: str | None = Field(default=None, max_length=60, description="Name each parallel helper.")
+    check: bool | None = Field(default=None, description="Take the second check.")
+
+
+class GoalProofItem(BaseModel, extra="forbid"):
+    line_id: str
+    text: str = Field(min_length=1)
+    url: str | None = None
+    evidenceId: str | None = None
+
+
+class HandoffNoteItem(BaseModel, extra="forbid"):
+    done: str = Field(max_length=1000)
+    next: str = Field(max_length=1000)
+    decided: str | None = Field(default=None, max_length=1000)
+    avoid: str | None = Field(default=None, max_length=1000)
+    code: str | None = Field(default=None, max_length=1000)
+
+
+class ReportJobInput(CallerTokenInput):
+    goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
+    job_id: str = Field(description="From take_job.")
+    run_id: str = Field(description="From take_job.")
+    state: Literal["working", "waiting", "needs_you", "stuck", "done"]
+    step: str | None = None
+    step_at: int | None = Field(default=None, ge=0, description="Current step, from 0.")
+    steps: list[str] | None = None
+    reason: str | None = None
+    proof: GoalProofItem | None = None
+    note: HandoffNoteItem | None = None
+    commit: str | None = Field(default=None, description="Needed to finish a coding job.")
+
+    @model_validator(mode="after")
+    def state_has_its_evidence(self):
+        reason = (self.reason or "").strip()
+        if self.state == "stuck" and not reason:
+            raise ValueError("Stuck needs a reason.")
+        if self.state == "done" and not (self.proof or reason):
+            raise ValueError("Done needs a proof for a done-when line, or a reason why none fits.")
+        return self

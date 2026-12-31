@@ -12,7 +12,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 from pydantic import BaseModel
 
-from app.agent_runs import heartbeat
+from app.agent_runs import caller_scope, heartbeat
 from app.caller_auth import (
     caller_token_scope,
     get_session_id,
@@ -286,17 +286,19 @@ def build_mcp_server(
             server, tool_name=name, arguments=arguments
         )
         session_id = get_session_id(_request_headers(server))
+        agent_name = _agent_name(server)
         with caller_token_scope(token):
             if tool.input_model is None:
                 result = await tool.handler(None)
             else:
                 validated = tool.input_model.model_validate(arguments)
-                result = await tool.handler(validated)
+                with caller_scope(session_id, agent_name):
+                    result = await tool.handler(validated)
             messages = await heartbeat(
                 tool=name,
                 arguments=arguments,
                 session_id=session_id,
-                agent_name=_agent_name(server),
+                agent_name=agent_name,
             )
         remember_session_token(session_id, token)
 
