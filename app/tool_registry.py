@@ -1237,6 +1237,14 @@ class TakeJobInput(CallerTokenInput):
     check: bool | None = Field(default=None, description="Take the second check.")
 
 
+class StartGoalsInput(CallerTokenInput):
+    project: str | None = None
+    batch_id: str | None = Field(default=None, description="From a pasted text.")
+    goal_ids: list[str] | None = Field(default=None, description="Numbers.")
+    system: str | None = None
+    kind: GoalKind | None = None
+
+
 class ImportGoalsInput(CallerTokenInput):
     project: str = Field(description="Project acronym, slug or name.")
     action: Literal["preview", "run", "undo"]

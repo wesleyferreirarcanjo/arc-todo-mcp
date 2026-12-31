@@ -16,6 +16,7 @@ from app.tool_registry import (
     SaveGoalsInput,
     SaveSystemsInput,
     SortBacklogInput,
+    StartGoalsInput,
     TakeJobInput,
     register_tool,
 )
@@ -420,3 +421,49 @@ async def import_goals(input: ImportGoalsInput) -> str:
     elif input.action == "undo":
         path += f"/{input.import_id}/undo"
     return arc_todo_client.format_result(await arc_todo_client.request("POST", path))
+
+
+NOT_STARTED = {
+    "nothing_ready": "No goal is ready to start.",
+    "taken": "This batch was already taken. If you took it, continue each goal with take_job; else stop.",
+}
+
+
+@register_tool(
+    key="start_goals",
+    group="goals",
+    display_name="Start goals",
+    description="Start a batch, named goals, or the next one.",
+    sort_order=42,
+    input_model=StartGoalsInput,
+)
+async def start_goals(input: StartGoalsInput) -> str:
+    scope = await _scope(input.project) if input.project else None
+    if input.batch_id:
+        if not is_uuid(input.batch_id):
+            raise ValueError("Pass the whole batch_id from the pasted text.")
+        body: dict[str, Any] = mcp_caller()
+        if scope:
+            body["project_id"] = scope[1]
+        path = f"/goals/batches/{input.batch_id}/take"
+    else:
+        scope = scope or last_board()
+        if not scope:
+            raise ValueError("Pass project, like arc.")
+        remember_board(*scope)
+        body = mcp_caller()
+        if input.goal_ids:
+            body["goal_ids"] = [await _job_id(value) for value in input.goal_ids]
+        if input.system:
+            value = input.system
+            if not is_uuid(value):
+                value = _match(await _systems(*scope), value, "system or feature")["id"]
+            body["system_id"] = value
+        if input.kind:
+            body["kind"] = input.kind
+        path = f"{_project_path(*scope)}/goals/start"
+
+    data = await arc_todo_client.request("POST", path, json_body=body)
+    if why := NOT_STARTED.get(data.get("none")):
+        data["why"] = why
+    return arc_todo_client.format_result(data)
