@@ -16,6 +16,7 @@ from app.tool_registry import (
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    StartGoalsInput,
     TakeJobInput,
 )
 from app.tools.goals import (
@@ -25,6 +26,7 @@ from app.tools.goals import (
     report_job,
     save_goals,
     save_systems,
+    start_goals,
     take_job,
 )
 
@@ -329,3 +331,42 @@ def test_import_goals_is_on_demand_and_undo_names_the_import():
     assert "import_goals" in ON_DEMAND_KEYS
     with pytest.raises(ValueError, match="import_id"):
         ImportGoalsInput(project="arc", action="undo")
+
+
+@pytest.mark.asyncio
+async def test_start_goals_takes_a_batch_by_its_id(api):
+    batch = "66666666-6666-6666-6666-666666666666"
+    route = api.post(f"http://api.test/goals/batches/{batch}/take").mock(
+        return_value=Response(200, json={"batch_id": batch, "goals": [{"number": "#arc-12"}]})
+    )
+    with caller_scope("s1", "Claude Code"):
+        out = json.loads(await start_goals(StartGoalsInput(batch_id=batch)))
+    assert out["goals"] == [{"number": "#arc-12"}]
+    assert _sent(route) == {"mcp_session_id": "s1", "agent_name": "Claude Code"}
+
+
+@pytest.mark.asyncio
+async def test_start_goals_says_why_a_batch_is_not_given_twice(api):
+    batch = "66666666-6666-6666-6666-666666666666"
+    route = api.post(f"http://api.test/goals/batches/{batch}/take").mock(
+        return_value=Response(200, json={"none": "taken", "holder": "Codex (wes)", "goals": []})
+    )
+    with caller_scope("s1", "Claude Code"):
+        out = json.loads(await start_goals(StartGoalsInput(batch_id=batch, project="arc")))
+    assert out["holder"] == "Codex (wes)" and "take_job" in out["why"]
+    assert _sent(route)["project_id"] == PROJECT
+
+
+@pytest.mark.asyncio
+async def test_start_goals_without_a_batch_sends_numbers_system_and_kind(api):
+    route = api.post(f"{BASE}/goals/start").mock(return_value=Response(200, json={"none": "nothing_ready"}))
+    with caller_scope("s1", "Codex"):
+        out = json.loads(
+            await start_goals(StartGoalsInput(project="arc", goal_ids=["#arc-12"], system="Login", kind="bug"))
+        )
+        await start_goals(StartGoalsInput())  # the last board
+    assert out["why"] == "No goal is ready to start."
+    assert _sent(route) == {
+        "mcp_session_id": "s1", "agent_name": "Codex", "goal_ids": [GOAL], "system_id": LOGIN, "kind": "bug",
+    }
+    assert _sent(route, 1) == {"mcp_session_id": "s1", "agent_name": "Codex"}
