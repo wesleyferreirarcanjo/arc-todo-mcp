@@ -229,8 +229,7 @@ def _update_organization_body(input: UpdateOrganizationInput) -> dict[str, str]:
     group="context",
     display_name="Create organization",
     description=(
-        "Create an organization. If the caller already has one with the same "
-        "trimmed name, return that row instead of inserting a duplicate."
+        "Create an organization. Returns yours if the name already exists."
     ),
     sort_order=15,
     input_model=CreateOrganizationInput,
@@ -270,8 +269,7 @@ async def update_organization(input: UpdateOrganizationInput) -> str:
     group="context",
     display_name="Delete organization",
     description=(
-        "Delete an organization. This will remove the organization and its "
-        "projects."
+        "Delete an organization and its projects."
     ),
     sort_order=15,
     input_model=GetOrganizationInput,
@@ -349,9 +347,7 @@ def _update_project_body(input: UpdateProjectInput) -> dict[str, str]:
     group="context",
     display_name="Create project",
     description=(
-        "Create a project in an organization. If the caller already has one "
-        "with the same trimmed name in that organization, return that row "
-        "instead of inserting a duplicate."
+        "Create a project. Returns the existing one if the name is taken in that organization."
     ),
     sort_order=17,
     input_model=CreateProjectInput,
@@ -410,8 +406,7 @@ async def update_project(input: UpdateProjectInput) -> str:
     group="context",
     display_name="Delete project",
     description=(
-        "Delete a project from an organization. This will remove the project "
-        "and its tasks."
+        "Delete a project and its tasks."
     ),
     sort_order=19,
     input_model=GetProjectInput,
@@ -476,7 +471,7 @@ def _task_body(input: CreateTaskInput | UpdateTaskInput) -> dict:
     group="tasks",
     display_name="List tasks",
     description=(
-        "List tasks across projects with optional filters. For one project use list_project_tasks. Use q, limit and parents_only for duplicate checks."
+        "List tasks across projects. For one project use list_project_tasks."
     ),
     sort_order=20,
     input_model=ListTasksInput,
@@ -522,7 +517,7 @@ async def list_tasks(input: ListTasksInput) -> str:
     group="tasks",
     display_name="List project tasks",
     description=(
-        "List tasks in one project. Use status, q, limit and parents_only to avoid pulling the whole board."
+        "List tasks in one project. Filter to avoid pulling the whole board."
     ),
     sort_order=21,
     input_model=ListProjectTasksInput,
@@ -630,7 +625,7 @@ async def move_task(input: MoveTaskInput) -> str:
     group="tasks",
     display_name="Update task",
     description=(
-        "Update task fields (title, descriptions, bug flag, checklist). To change only status use move_task."
+        "Update task fields. To change only status use move_task."
     ),
     sort_order=25,
     input_model=UpdateTaskInput,
@@ -783,7 +778,7 @@ async def list_task_evidence(input: OptionalTaskScopeInput) -> str:
     group="tasks",
     display_name="Download task evidence",
     description=(
-        "Download one evidence file. Images return as viewable image content; videos return metadata only; other files include base64."
+        "Download one evidence file. Videos return metadata only."
     ),
     sort_order=29,
     input_model=DownloadTaskEvidenceInput,
@@ -1389,7 +1384,7 @@ async def update_design_organization(input: UpdateDesignOrganizationInput) -> st
     group="design",
     display_name="List design pages",
     description=(
-        "List page summaries: ids, version, timestamps, memberships, last agent edit and human review state. No filters = complete sync. Search covers page and folder names including descendants; ids within one filter are OR, filters combine with AND."
+        "List page summaries with version and review state. No filters = all. q matches page and folder names with descendants; ids in one filter are OR, filters are AND."
     ),
     sort_order=202,
     input_model=ListDesignPagesInput,
@@ -1410,7 +1405,7 @@ async def list_design_pages(input: ListDesignPagesInput) -> str:
     group="design",
     display_name="Get design page",
     description=(
-        "Fetch one page's full element tree (doc) and version. Large: prefer get_design_outline. Node shape is described in apply_design_ops."
+        "One page's full doc and version. Large: prefer get_design_outline."
     ),
     sort_order=203,
     input_model=DesignPageInput,
@@ -1486,7 +1481,7 @@ async def apply_design_ops(input: ApplyDesignOpsInput) -> str:
     key="list_design_components",
     group="design",
     display_name="List design components",
-    description="List the Design's components (main component ids and names) to place copies of them with apply_design_ops. Use include=summary to browse, then ids for the trees you need.",
+    description="List components to copy with apply_design_ops. Browse with include=summary, then ask ids.",
     sort_order=207,
     input_model=ListDesignComponentsInput,
 )
@@ -1514,7 +1509,7 @@ async def list_design_components(input: ListDesignComponentsInput) -> str:
     key="upload_design_image",
     group="design",
     display_name="Upload design image",
-    description="Upload a PNG, JPEG, WebP or GIF (base64, 20 MB max); returns the asset id to use as image.assetId in an image layer.",
+    description="Upload an image (base64, 20 MB max); returns the id for image.assetId.",
     sort_order=208,
     input_model=UploadDesignImageInput,
 )
@@ -1535,7 +1530,7 @@ async def upload_design_image(input: UploadDesignImageInput) -> str:
     key="upload_design_font",
     group="design",
     display_name="Upload design font",
-    description="Upload one font file of the project (WOFF2, WOFF, TTF or OTF, base64, about 1.4 MB max) so text layers can use its family name as fontFamily. Send each weight, style or alphabet file once; an identical face is reused.",
+    description="Upload one project font file (WOFF2, WOFF, TTF, OTF; base64, about 1.4 MB max) to use its family as fontFamily. One call per weight, style or alphabet.",
     sort_order=208,
     input_model=UploadDesignFontInput,
 )
@@ -1636,7 +1631,7 @@ def _design_review_session_path(org: str, project: str, session_id: str) -> str:
     group="design",
     display_name="Pair with design review",
     description=(
-        "Join a designer's Review session with the single-use code from the Design editor. Covers every page of the design. Then wait with get_design_review_requests(wait=20) and answer with propose_design_review."
+        "Join a designer's Review session (all pages). Then get_design_review_requests(wait=20) and answer with propose_design_review."
     ),
     sort_order=213,
     input_model=PairDesignReviewInput,
@@ -1655,7 +1650,7 @@ async def pair_design_review(input: PairDesignReviewInput) -> str:
     group="design",
     display_name="Get design review requests",
     description=(
-        "Pull the designer's requests (page, version, pinned layers, notes) and events saying which proposals were accepted or rejected. Pass after=<last cursor>. wait=<1-20> holds the call until something arrives; do not poll in a loop. 410 = designer disconnected."
+        "The designer's requests and accept/reject events. Pass after=<last cursor>; use wait (1-20) instead of polling in a loop. 410 = designer disconnected."
     ),
     sort_order=214,
     input_model=GetDesignReviewRequestsInput,
@@ -1675,7 +1670,7 @@ async def get_design_review_requests(input: GetDesignReviewRequestsInput) -> str
     group="design",
     display_name="Propose design change",
     description=(
-        "Send a temporary proposal to the paired designer, on page_id or else the page of request_id. Validated but never saved; the designer previews and accepts it. A stale base_version is a conflict. Nodes follow the apply_design_ops contract."
+        "Send a proposal to the paired designer (page_id, else the page of request_id). Not saved until they accept. A stale base_version is a conflict."
     ),
     sort_order=215,
     input_model=ProposeDesignReviewInput,
@@ -1701,7 +1696,7 @@ async def propose_design_review(input: ProposeDesignReviewInput) -> str:
     group="design",
     display_name="Set design review status",
     description=(
-        "Tell the paired designer your state: working while you handle a request, idle when done, with an optional message such as progress or a question for them."
+        "Tell the paired designer: working on a request, or idle when done. message can ask them something."
     ),
     sort_order=217,
     input_model=SetDesignReviewStatusInput,

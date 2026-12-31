@@ -24,20 +24,20 @@ PRODUCT_FIELDS = (
 class ProductProjectInput(CallerTokenInput):
     organization_id: str | None = Field(
         default=None,
-        description="Organization UUID or slug. Optional when project is an acronym/slug.",
+        description="UUID or slug. Optional when project is an acronym/slug.",
     )
     project_id: str | None = Field(
-        default=None, description="Project UUID, acronym, slug, or name."
+        default=None, description="UUID, acronym, slug or name."
     )
     project: str | None = Field(
         default=None,
-        description="Project acronym, slug, or name (e.g. arc).",
+        description="Acronym, slug or name.",
     )
 
 
 MAP_ID_FIELD = Field(
     pattern=r"^[a-z0-9][a-z0-9-]{0,62}$",
-    description="Product map id inside the project (e.g. cloud). list_project_product_maps lists them.",
+    description="e.g. cloud; see list_project_product_maps",
 )
 
 
@@ -46,40 +46,40 @@ class GetProjectProductInput(ProductProjectInput):
     q: str | None = Field(
         default=None,
         max_length=200,
-        description="Search titles, summaries, terms, rules, cases and limitations. Bodies are never returned by search.",
+        description="Text search; never returns bodies.",
     )
     kind: str | None = Field(
         default=None,
         description="concept | module | feature | technical_concept | implementation | rule | okf | glossary | image",
     )
     parent_id: str | None = Field(
-        default=None, description="Only direct children of this record id."
+        default=None, description="Direct children only"
     )
     ids: list[str] | None = Field(
         default=None,
         max_length=50,
-        description="Exact record ids (max 50). Required to read body.",
+        description="Required to read body",
     )
     fields: list[str] | None = Field(
         default=None,
         description="Fields to return: " + ", ".join(PRODUCT_FIELDS) + ". Default is the index without body.",
     )
     cursor: str | None = Field(
-        default=None, description="next value from the previous page."
+        default=None, description="The previous next"
     )
-    limit: int | None = Field(default=None, ge=1, le=200, description="Page size (1-200, default 100).")
+    limit: int | None = Field(default=None, ge=1, le=200, description="Default 100")
 
 
 class UpdateProjectProductInput(ProductProjectInput):
     map_id: str = MAP_ID_FIELD
     base_revision: int = Field(
-        ge=0, description="revision of this map from your last read (0 for a new map)."
+        ge=0, description="From your last read (0 for a new map)"
     )
     name: str | None = Field(
         default=None,
         min_length=1,
         max_length=80,
-        description="Map display name. Required to create a map; renames an existing one.",
+        description="Required to create a map; else renames",
     )
     upserts: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -134,10 +134,7 @@ async def list_project_product_maps(input: ProductProjectInput) -> str:
     group="product",
     display_name="Get project Product",
     description=(
-        "Read one Product map of a project. Default is one page of the index "
-        "{revision, name, items:[{id,kind,parentId,title,summary,links,hash}], next}; filter with q, "
-        "kind or parent_id. Pass ids + fields (e.g. fields=[\"id\",\"body\"]) to read only the "
-        "bodies you need. Never pages automatically."
+        "Read one Product map: by default one index page {revision, name, items, next}. Read bodies with ids + fields, only those you need."
     ),
     sort_order=240,
     input_model=GetProjectProductInput,

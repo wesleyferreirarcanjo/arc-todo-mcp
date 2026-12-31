@@ -322,11 +322,17 @@ async def sort_backlog(input: SortBacklogInput) -> str:
     return arc_todo_client.format_result(data)
 
 
+_MOVE_ON = "Take another goal, or stop."
 NOTHING_TO_TAKE = {
-    "all_held": "Other agents hold every open job.",
-    "waits": "This goal waits for another goal.",
-    "touches": "The free jobs touch the same files as a held job.",
-    "built_by_you": "You built part of this goal, so another agent must check it.",
+    "all_held": f"Other agents hold every open job. {_MOVE_ON}",
+    "waits": f"This goal waits for another goal. {_MOVE_ON}",
+    "touches": f"The free jobs touch the same files as a held job. {_MOVE_ON}",
+    "built_by_you": f"You built part of this goal, so another agent must check it. {_MOVE_ON}",
+    "stopped": f"The person stopped this goal, so do not work on it. {_MOVE_ON}",
+    "not_ready": f"This goal is not Ready yet, so leave it. {_MOVE_ON}",
+    "done": "This is already done. Omit job_id for an open job, or take another goal.",
+    "needs_check": "Every job is done. Call take_job with check=true for the second check.",
+    "not_built": "Jobs are still open. Call take_job without check.",
 }
 
 
@@ -361,8 +367,8 @@ async def take_job(input: TakeJobInput) -> str:
 
     reason = taken.get("none")
     if reason:
-        why = NOTHING_TO_TAKE.get(reason, "There is nothing to take.")
-        return arc_todo_client.format_result({**taken, "why": f"{why} Take another goal, or stop."})
+        why = NOTHING_TO_TAKE.get(reason, f"There is nothing to take. {_MOVE_ON}")
+        return arc_todo_client.format_result({**taken, "why": why})
 
     taken["limits"] = goal.get("limits") or []
     notes = sorted(taken.get("notes") or [], key=lambda n: n.get("createdAt") or "")[-3:]

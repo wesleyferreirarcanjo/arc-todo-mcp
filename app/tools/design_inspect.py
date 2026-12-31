@@ -19,9 +19,9 @@ MAX_CHECK_WIDTHS = 4
 
 
 class DesignState(BaseModel):
-    kind: StateKind = Field(description="Interaction state to show")
+    kind: StateKind
     node_id: str | None = Field(
-        default=None, description="Layer with the Preview action (required unless default)"
+        default=None, description="Layer with the Preview action; required unless default"
     )
 
 
@@ -39,46 +39,46 @@ class DesignPageRef(CallerTokenInput):
 
 
 class DesignOutlineInput(DesignPageRef):
-    board_id: str | None = Field(default=None, description="Only this top-level board")
+    board_id: str | None = None
     depth: int | None = Field(
-        default=None, ge=0, le=64, description="Levels below the boards; deeper layers become a count"
+        default=None, ge=0, le=64, description="Levels below boards; deeper ones are counted"
     )
 
 
 class DesignBoardInput(DesignPageRef):
-    board_id: str = Field(description="Top-level board (or copy) id from get_design_outline")
+    board_id: str = Field(description="Board or copy id from get_design_outline")
     width: int | None = Field(
-        default=None, ge=1, le=4096, description="Render width in px (default: the board's own)"
+        default=None, ge=1, le=4096, description="px; default: the board's own"
     )
-    variant: str | None = Field(default=None, description="Variant name for a board with variants")
-    state: DesignState | None = Field(default=None, description="Interaction state to show")
+    variant: str | None = None
+    state: DesignState | None = None
     source: Literal["saved", "live"] = Field(
         default="saved",
-        description="saved: the stored page. live: a draft the designer shared (needs session_id and draft_revision)",
+        description="live: the designer's draft (needs session_id, draft_revision)",
     )
-    session_id: str | None = Field(default=None, description="Live review session id")
-    draft_revision: str | None = Field(default=None, description="Live draft revision")
+    session_id: str | None = None
+    draft_revision: str | None = None
 
 
 class RenderDesignBoardInput(DesignBoardInput):
     since: str | None = Field(
         default=None,
-        description="revision from an earlier read: returns unchanged, or only the changed area",
+        description="Earlier revision",
     )
     time_ms: int | None = Field(
-        default=None, ge=0, description="Animation timestamp (resting state until animations play)"
+        default=None, ge=0, description="Animation time"
     )
 
 
 class RenderDesignRegionInput(DesignBoardInput):
-    region: DesignRegion = Field(description="Area of the board to return")
+    region: DesignRegion
 
 
 class InspectDesignNodeInput(DesignBoardInput):
     node_ids: list[str] = Field(
         min_length=1,
         max_length=50,
-        description="Layer ids (copies' inner layers use copy/inner ids) to resolve",
+        description="Inner layers of copies: copy/inner",
     )
 
 
@@ -129,9 +129,7 @@ def _with_image(data: dict[str, Any]) -> list[Any]:
     group="design",
     display_name="Get design outline",
     description=(
-        "Compact outline of a Design page: ids, names, types, hierarchy and saved bounds [x,y,w,h]. "
-        "Copies stay one line (ref = component id, variant, override count); styles and image data are left out. "
-        "Start here, then inspect_design_node or render_design_board for details."
+        "Compact page tree with ids and bounds [x,y,w,h]; no styles. Copies stay one line. Start here, then inspect_design_node or render_design_board."
     ),
     sort_order=213,
     input_model=DesignOutlineInput,
@@ -169,10 +167,7 @@ async def inspect_design_node(input: InspectDesignNodeInput) -> str:
     group="design",
     display_name="Render design board",
     description=(
-        "PNG of a board exactly as Preview shows it, at a width, variant or interaction state "
-        "(hover, focus, press, selected, expanded, menu), plus grouped layout findings and its revision. "
-        "Pass since=<revision> on repeat reads: unchanged boards return no image, edits return only the changed area. "
-        "Unsupported states and missing images are listed under unsupported."
+        "PNG of a board as Preview shows it, with layout findings and revision. On repeat reads pass since=<revision> to get only what changed."
     ),
     sort_order=215,
     input_model=RenderDesignBoardInput,

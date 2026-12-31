@@ -289,6 +289,27 @@ async def test_take_job_with_nothing_to_take_says_why_and_what_to_do(api):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason, next_step",
+    [
+        ("stopped", "Take another goal, or stop."),
+        ("not_ready", "Take another goal, or stop."),
+        ("done", "Omit job_id"),
+        ("needs_check", "check=true"),
+        ("not_built", "without check"),
+    ],
+)
+async def test_take_job_tells_the_next_step_for_each_api_reason(api, reason, next_step):
+    _goal_read(api, limits=[])
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(return_value=Response(200, json={"none": reason}))
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))
+
+    assert next_step in answer["why"]
+    assert "There is nothing to take" not in answer["why"]
+
+
+@pytest.mark.asyncio
 async def test_report_job_sends_the_report(api):
     route = api.post(f"{BASE}/goals/{GOAL}/report").mock(return_value=Response(204))
 

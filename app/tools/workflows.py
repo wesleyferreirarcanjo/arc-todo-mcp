@@ -18,7 +18,7 @@ Ref = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:/-]{1,200}$")]
 class Project(CallerTokenInput):
     model_config = ConfigDict(extra="forbid")
     organization_id: UUID | None = None
-    project_id: str = Field(min_length=1, max_length=200, description="Project UUID or unique acronym.")
+    project_id: str = Field(min_length=1, max_length=200, description="UUID or acronym.")
 
     async def request(self, path, *, body=None, params=None, download=False):
         org, project = await resolve_board_scope(
