@@ -9,6 +9,7 @@ from app.arc_todo_client import arc_todo_client
 from app.board_scope import reset_last_board
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
+    AskPersonInput,
     GetGoalInput,
     ListGoalsInput,
     ReportJobInput,
@@ -16,7 +17,7 @@ from app.tool_registry import (
     SaveSystemsInput,
     TakeJobInput,
 )
-from app.tools.goals import get_goal, list_goals, report_job, save_goals, save_systems, take_job
+from app.tools.goals import ask_person, get_goal, list_goals, report_job, save_goals, save_systems, take_job
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
@@ -298,3 +299,19 @@ async def test_report_job_sends_the_report(api):
 def test_report_job_refuses_done_without_proof_and_stuck_without_reason(state, message):
     with pytest.raises(ValueError, match=message):
         ReportJobInput(goal_id="#arc-12", job_id=JOB, run_id=RUN, state=state)
+
+
+@pytest.mark.asyncio
+async def test_ask_person_sends_the_question_as_an_agent(api):
+    route = api.post(f"{BASE}/goals/{GOAL}/needs").mock(
+        return_value=Response(201, json={"id": OTHER, "kind": "approve", "state": "open"})
+    )
+    body = {"ask": "Right?", "url": "https://test.local", "checked": [], "build": "b1"}
+
+    with caller_scope("s1", "Claude"):
+        result = await ask_person(AskPersonInput(goal_id="#arc-12", kind="approve", body=body))
+
+    assert _sent(route) == {"kind": "approve", "body": body, "agent": "Claude"}
+    assert route.calls[0].request.headers["x-arc-source"] == "mcp"
+    assert json.loads(result)["state"] == "open"
+

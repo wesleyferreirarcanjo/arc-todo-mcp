@@ -1212,6 +1212,17 @@ class TakeJobInput(CallerTokenInput):
     check: bool | None = Field(default=None, description="Take the second check.")
 
 
+class AskPersonInput(CallerTokenInput):
+    goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
+    kind: Literal["decide", "approve"]
+    body: dict[str, Any] = Field(
+        description=(
+            "decide: question, why, options[{id,label,good,bad}] (2-4), recommended (id), rule (has {answer}). "
+            "approve: ask, url (test site), checked[], build, loginLabel?, steps?."
+        )
+    )
+
+
 class GoalProofItem(BaseModel, extra="forbid"):
     line_id: str
     text: str = Field(min_length=1)
