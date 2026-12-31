@@ -76,6 +76,7 @@ from app.tool_registry import (
     UpdateProjectDiagramInput,
     UpdateProjectWireframeInput,
     GetProjectQaInfoInput,
+    GetTestLoginInput,
     UpdateProjectQaInfoInput,
     UpdateTaskInput,
     register_tool,
@@ -1072,6 +1073,7 @@ async def update_project_qa_info(input: UpdateProjectQaInfoInput) -> str:
                 for key, value in {
                     "name": item.name,
                     "url": item.url,
+                    "kind": item.kind,
                     "notes": item.notes,
                 }.items()
                 if value is not None
@@ -1092,6 +1094,20 @@ async def update_project_qa_info(input: UpdateProjectQaInfoInput) -> str:
             }
             for item in input.users
         ]
+    if input.fakes is not None:
+        body["fakes"] = [
+            {
+                key: value
+                for key, value in {
+                    "service": item.service,
+                    "url": item.url,
+                    "covers": item.covers,
+                    "resetUrl": item.reset_url,
+                }.items()
+                if value is not None
+            }
+            for item in input.fakes
+        ]
     if input.notes is not None:
         body["notes"] = input.notes
     data = await arc_todo_client.request(
@@ -1100,6 +1116,51 @@ async def update_project_qa_info(input: UpdateProjectQaInfoInput) -> str:
         json_body=body,
     )
     return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="get_test_login",
+    group="qa",
+    display_name="Get test login",
+    description=(
+        "Get one saved test login (url, username, password, how to sign in) for a test address. "
+        "Every call is recorded. Never copy the password into a card, comment, log or picture."
+    ),
+    sort_order=82,
+    input_model=GetTestLoginInput,
+)
+async def get_test_login(input: GetTestLoginInput) -> str:
+    organization_id, project_id = await resolve_board_scope(
+        arc_todo_client, project=input.project
+    )
+    path = _qa_info_path(organization_id, project_id)
+    info = await arc_todo_client.request("GET", path)
+    environment, label = input.environment.strip(), input.label.strip()
+    logins = info.get("logins") or []
+    login = next(
+        (i for i in logins if i["environment"] == environment and i["label"] == label),
+        None,
+    )
+    if login is None:
+        saved = ", ".join(f"{i['environment']}/{i['label']}" for i in logins) or "none"
+        raise ValueError(
+            f"No saved test login for {environment}/{label}. Saved (environment/label): {saved}."
+        )
+    secret = await arc_todo_client.request(
+        "POST", f"{path}/logins/{login['id']}/read", json_body={"reason": "agent"}
+    )
+    how_to_sign_in = next(
+        (u.get("howToSignIn") for u in info.get("users") or [] if u.get("label") == label),
+        None,
+    )
+    return arc_todo_client.format_result(
+        {
+            "url": secret["url"],
+            "username": secret["username"],
+            "password": secret["password"],
+            "how_to_sign_in": how_to_sign_in,
+        }
+    )
 
 
 def _wireframes_collection_path(organization_id: str, project_id: str) -> str:

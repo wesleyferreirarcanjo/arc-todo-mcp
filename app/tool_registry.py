@@ -1077,13 +1077,20 @@ class GetProjectQaInfoInput(CallerTokenInput):
     project_id: str = Field(description="Project UUID")
 
 
-class QaEnvironmentInput(BaseModel):
+class QaEnvironmentInput(BaseModel, extra="forbid"):
     name: str = Field(description="Environment name")
     url: str = Field(description="http or https URL")
+    kind: Literal["test", "live"] | None = Field(
+        default=None,
+        description=(
+            "test or live. Only test addresses keep a password. Omit to keep it while name "
+            "and URL are unchanged; a new or changed address is live."
+        ),
+    )
     notes: str | None = Field(default=None, description="Optional notes")
 
 
-class QaUserInput(BaseModel):
+class QaUserInput(BaseModel, extra="forbid"):
     label: str = Field(description="Role or label for the tester account")
     email: str | None = Field(default=None, description="Optional email")
     how_to_sign_in: str | None = Field(
@@ -1093,10 +1100,29 @@ class QaUserInput(BaseModel):
     notes: str | None = Field(default=None, description="Optional notes")
 
 
-class UpdateProjectQaInfoInput(GetProjectQaInfoInput):
+class QaFakeInput(BaseModel, extra="forbid"):
+    service: str = Field(description="Outside service that has a fake version")
+    url: str = Field(description="http or https address of the fake")
+    covers: str = Field(default="", description="What the fake covers")
+    reset_url: str | None = Field(
+        default=None, description="http or https address that resets it. Maps to resetUrl."
+    )
+
+
+class GetTestLoginInput(CallerTokenInput):
+    project: str = Field(description="Project acronym, slug or name")
+    environment: str = Field(description="Test address name, exactly as in project QA info")
+    label: str = Field(description="Test login label, exactly as in project QA info")
+
+
+class UpdateProjectQaInfoInput(GetProjectQaInfoInput, extra="forbid"):
     environments: list[QaEnvironmentInput] | None = Field(
         default=None,
         description="Replace the environments list. Omit to keep the current list.",
+    )
+    fakes: list[QaFakeInput] | None = Field(
+        default=None,
+        description="Replace the fake outside services list. Omit to keep the current list.",
     )
     users: list[QaUserInput] | None = Field(
         default=None,
