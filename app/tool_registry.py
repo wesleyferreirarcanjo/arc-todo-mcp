@@ -647,6 +647,7 @@ class CreateProjectDiagramInput(ListProjectDiagramsInput):
         default=None,
         description="Optional base64 data-URL thumbnail for list cards",
     )
+    goal_id: str | None = Field(default=None, max_length=50)
 
 
 class UpdateProjectDiagramInput(GetProjectDiagramInput):
@@ -710,6 +711,7 @@ class CreateProjectWireframeInput(ListProjectWireframesInput):
         default=None,
         description="Optional HTML document (inline CSS/JS; may contain several #page- sections). Omitted → two-screen starter.",
     )
+    goal_id: str | None = Field(default=None, max_length=50)
 
 
 class WireframeEdit(BaseModel):
@@ -1203,6 +1205,29 @@ class GoalSystemItem(BaseModel, extra="forbid"):
 class SaveSystemsInput(CallerTokenInput):
     project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
     systems: list[GoalSystemItem] = Field(min_length=1)
+
+
+class SortItem(BaseModel, extra="forbid"):
+    goal_id: str
+    system: str | None = None
+    feature: str | None = None
+    size: Literal["small", "medium", "large"]
+    place: Literal["next", "later", "dropped"]
+    why: str
+
+
+class SortTip(BaseModel, extra="forbid"):
+    kind: Literal["same", "done", "split", "drop", "first"]
+    goal_ids: list[str] = Field(min_length=1, description="same: the first one stays.")
+    ask: str = Field(min_length=1)
+    why: str
+    parts: list[str] | None = Field(default=None, description="split: the new titles.")
+
+
+class SortBacklogInput(CallerTokenInput):
+    project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
+    items: list[SortItem] = Field(max_length=1000)
+    tips: list[SortTip] | None = None
 
 
 class TakeJobInput(CallerTokenInput):

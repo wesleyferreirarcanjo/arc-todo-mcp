@@ -16,6 +16,7 @@ from app.tool_registry import (
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    SortBacklogInput,
     StartGoalsInput,
     TakeJobInput,
 )
@@ -26,6 +27,7 @@ from app.tools.goals import (
     report_job,
     save_goals,
     save_systems,
+    sort_backlog,
     start_goals,
     take_job,
 )
@@ -145,7 +147,7 @@ async def test_save_goals_creates_and_changes_in_one_call(api):
         "items": [
             {
                 "title": "New one", "systemId": WEB, "featureId": LOGIN,
-                "after": [OTHER], "lines": ["Works"],
+                "after": [OTHER], "lines": ["Works"], "addedBy": "ai",
             }
         ]
     }
@@ -370,3 +372,29 @@ async def test_start_goals_without_a_batch_sends_numbers_system_and_kind(api):
         "mcp_session_id": "s1", "agent_name": "Codex", "goal_ids": [GOAL], "system_id": LOGIN, "kind": "bug",
     }
     assert _sent(route, 1) == {"mcp_session_id": "s1", "agent_name": "Codex"}
+
+
+@pytest.mark.asyncio
+async def test_sort_backlog_sends_ids_and_only_suggests(api):
+    route = api.post(f"{BASE}/goals/sort").mock(
+        return_value=Response(201, json={"suggested": 1, "tips": 1})
+    )
+
+    await sort_backlog(
+        SortBacklogInput(
+            project="arc",
+            items=[{"goal_id": "#arc-12", "feature": "login", "size": "small", "place": "next", "why": "Quick"}],
+            tips=[{"kind": "same", "goal_ids": ["#arc-12", "#arc-13"], "ask": "Same?", "why": "Twins"}],
+        )
+    )
+
+    assert _sent(route) == {
+        "items": [
+            {
+                "goalId": GOAL, "systemId": WEB, "featureId": LOGIN,
+                "size": "small", "place": "next", "why": "Quick",
+            }
+        ],
+        "tips": [{"kind": "same", "goalIds": [GOAL, OTHER], "ask": "Same?", "why": "Twins"}],
+    }
+    assert [call.request.method for call in api.calls if call.request.method != "GET"] == ["POST"]
