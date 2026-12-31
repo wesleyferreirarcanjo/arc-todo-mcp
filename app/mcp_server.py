@@ -57,6 +57,7 @@ ON_DEMAND_KEYS = {
     "create_task_bug_flag",
     "download_task_logs",
     "get_organization",
+    "get_test_login",
     "get_task_bug_flag",
     "list_organization_activity",
     "list_task_logs",
