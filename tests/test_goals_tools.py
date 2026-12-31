@@ -14,9 +14,18 @@ from app.tool_registry import (
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    SortBacklogInput,
     TakeJobInput,
 )
-from app.tools.goals import get_goal, list_goals, report_job, save_goals, save_systems, take_job
+from app.tools.goals import (
+    get_goal,
+    list_goals,
+    report_job,
+    save_goals,
+    save_systems,
+    sort_backlog,
+    take_job,
+)
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
@@ -133,7 +142,7 @@ async def test_save_goals_creates_and_changes_in_one_call(api):
         "items": [
             {
                 "title": "New one", "systemId": WEB, "featureId": LOGIN,
-                "after": [OTHER], "lines": ["Works"],
+                "after": [OTHER], "lines": ["Works"], "addedBy": "ai",
             }
         ]
     }
@@ -298,3 +307,29 @@ async def test_report_job_sends_the_report(api):
 def test_report_job_refuses_done_without_proof_and_stuck_without_reason(state, message):
     with pytest.raises(ValueError, match=message):
         ReportJobInput(goal_id="#arc-12", job_id=JOB, run_id=RUN, state=state)
+
+
+@pytest.mark.asyncio
+async def test_sort_backlog_sends_ids_and_only_suggests(api):
+    route = api.post(f"{BASE}/goals/sort").mock(
+        return_value=Response(201, json={"suggested": 1, "tips": 1})
+    )
+
+    await sort_backlog(
+        SortBacklogInput(
+            project="arc",
+            items=[{"goal_id": "#arc-12", "feature": "login", "size": "small", "place": "next", "why": "Quick"}],
+            tips=[{"kind": "same", "goal_ids": ["#arc-12", "#arc-13"], "ask": "Same?", "why": "Twins"}],
+        )
+    )
+
+    assert _sent(route) == {
+        "items": [
+            {
+                "goalId": GOAL, "systemId": WEB, "featureId": LOGIN,
+                "size": "small", "place": "next", "why": "Quick",
+            }
+        ],
+        "tips": [{"kind": "same", "goalIds": [GOAL, OTHER], "ask": "Same?", "why": "Twins"}],
+    }
+    assert [call.request.method for call in api.calls if call.request.method != "GET"] == ["POST"]
