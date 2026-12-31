@@ -8,6 +8,7 @@ from app.board_scope import last_board, remember_board, resolve_board_scope
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.tool_registry import (
     GetGoalInput,
+    ImportGoalsInput,
     ListGoalsInput,
     ReportJobInput,
     SaveGoalsInput,
@@ -354,3 +355,24 @@ async def report_job(input: ReportJobInput) -> str:
         "POST", f"{_project_path(org_id, project_id)}/goals/{goal_id}/report", json_body=body
     )
     return arc_todo_client.format_result(data or {"ok": True})
+
+
+@register_tool(
+    key="import_goals",
+    group="goals",
+    display_name="Import goals",
+    description=(
+        "Turn a project's old cards into goals. preview only reads. run and undo change the board: "
+        "call them only after the person saw the preview and agreed."
+    ),
+    sort_order=41,
+    input_model=ImportGoalsInput,
+)
+async def import_goals(input: ImportGoalsInput) -> str:
+    org_id, project_id = await _scope(input.project)
+    path = f"{_project_path(org_id, project_id)}/goals/import"
+    if input.action == "preview":
+        path += "/preview"
+    elif input.action == "undo":
+        path += f"/{input.import_id}/undo"
+    return arc_todo_client.format_result(await arc_todo_client.request("POST", path))

@@ -7,16 +7,26 @@ from httpx import Response
 from app.agent_runs import caller_scope
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import reset_last_board
+from app.mcp_server import ON_DEMAND_KEYS
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
     GetGoalInput,
+    ImportGoalsInput,
     ListGoalsInput,
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
     TakeJobInput,
 )
-from app.tools.goals import get_goal, list_goals, report_job, save_goals, save_systems, take_job
+from app.tools.goals import (
+    get_goal,
+    import_goals,
+    list_goals,
+    report_job,
+    save_goals,
+    save_systems,
+    take_job,
+)
 
 ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
 PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
@@ -298,3 +308,24 @@ async def test_report_job_sends_the_report(api):
 def test_report_job_refuses_done_without_proof_and_stuck_without_reason(state, message):
     with pytest.raises(ValueError, match=message):
         ReportJobInput(goal_id="#arc-12", job_id=JOB, run_id=RUN, state=state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "extra", "path"),
+    [
+        ("preview", {}, "goals/import/preview"),
+        ("run", {}, "goals/import"),
+        ("undo", {"import_id": GOAL}, f"goals/import/{GOAL}/undo"),
+    ],
+)
+async def test_import_goals_calls_the_route_of_the_action(api, action, extra, path):
+    route = api.post(f"{BASE}/{path}").mock(return_value=Response(200, json={"cards": 3}))
+    result = await import_goals(ImportGoalsInput(project="arc", action=action, **extra))
+    assert route.called and json.loads(result) == {"cards": 3}
+
+
+def test_import_goals_is_on_demand_and_undo_names_the_import():
+    assert "import_goals" in ON_DEMAND_KEYS
+    with pytest.raises(ValueError, match="import_id"):
+        ImportGoalsInput(project="arc", action="undo")

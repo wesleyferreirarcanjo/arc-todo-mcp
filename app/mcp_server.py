@@ -59,6 +59,7 @@ ON_DEMAND_KEYS = {
     "get_organization",
     "get_test_login",
     "get_task_bug_flag",
+    "import_goals",
     "list_organization_activity",
     "list_task_logs",
     "publish_skill_inventory",

@@ -1212,6 +1212,18 @@ class TakeJobInput(CallerTokenInput):
     check: bool | None = Field(default=None, description="Take the second check.")
 
 
+class ImportGoalsInput(CallerTokenInput):
+    project: str = Field(description="Project acronym, slug or name.")
+    action: Literal["preview", "run", "undo"]
+    import_id: str | None = Field(default=None, description="From run; needed by undo.")
+
+    @model_validator(mode="after")
+    def undo_names_the_import(self):
+        if self.action == "undo" and not (self.import_id or "").strip():
+            raise ValueError("Undo needs the import_id that run returned.")
+        return self
+
+
 class GoalProofItem(BaseModel, extra="forbid"):
     line_id: str
     text: str = Field(min_length=1)
