@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.goal_link import link_goal
 from app.tool_registry import register_tool
 from app.tools.generation import Key, Mutation, Ref
 from app.tools.workflows import Project, result
@@ -62,6 +63,7 @@ class Generate(Mutation):
     brand: str = Field(max_length=40)
     locale: Key
     scenes: list[Scene] = Field(min_length=1, max_length=24)
+    goal_id: str | None = Field(None, max_length=50)
 
 
 class Revision(Project):
@@ -88,7 +90,11 @@ class Retake(Revision):
 
 def tutorial(name, order, model, description):
     async def handle(input):
-        return result(await input.request("generation/tutorials/" + name, body=input.payload()))
+        data = await input.request("generation/tutorials/" + name, body=input.payload("goal_id"))
+        goal_id = getattr(input, "goal_id", None)
+        if goal_id and data.get("tutorialId"):
+            data = {**data, **await link_goal(goal_id, "video", f"tutorial-{data['tutorialId']}")}
+        return result(data)
 
     register_tool(key="tutorial_" + name, group="generation", display_name="Tutorial " + name,
                   sort_order=330 + order, input_model=model, description=description)(handle)

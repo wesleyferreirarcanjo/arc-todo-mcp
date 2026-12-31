@@ -647,6 +647,7 @@ class CreateProjectDiagramInput(ListProjectDiagramsInput):
         default=None,
         description="Optional base64 data-URL thumbnail for list cards",
     )
+    goal_id: str | None = Field(default=None, max_length=50)
 
 
 class UpdateProjectDiagramInput(GetProjectDiagramInput):
@@ -710,6 +711,7 @@ class CreateProjectWireframeInput(ListProjectWireframesInput):
         default=None,
         description="Optional HTML document (inline CSS/JS; may contain several #page- sections). Omitted → two-screen starter.",
     )
+    goal_id: str | None = Field(default=None, max_length=50)
 
 
 class WireframeEdit(BaseModel):
