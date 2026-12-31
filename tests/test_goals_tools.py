@@ -16,6 +16,7 @@ from app.tool_registry import (
     ReportJobInput,
     SaveGoalsInput,
     SaveSystemsInput,
+    SortBacklogInput,
     TakeJobInput,
 )
 from app.tools.goals import (
@@ -25,6 +26,7 @@ from app.tools.goals import (
     report_job,
     save_goals,
     save_systems,
+    sort_backlog,
     take_job,
 )
 
@@ -143,7 +145,7 @@ async def test_save_goals_creates_and_changes_in_one_call(api):
         "items": [
             {
                 "title": "New one", "systemId": WEB, "featureId": LOGIN,
-                "after": [OTHER], "lines": ["Works"],
+                "after": [OTHER], "lines": ["Works"], "addedBy": "ai",
             }
         ]
     }
@@ -329,3 +331,29 @@ def test_import_goals_is_on_demand_and_undo_names_the_import():
     assert "import_goals" in ON_DEMAND_KEYS
     with pytest.raises(ValueError, match="import_id"):
         ImportGoalsInput(project="arc", action="undo")
+
+
+@pytest.mark.asyncio
+async def test_sort_backlog_sends_ids_and_only_suggests(api):
+    route = api.post(f"{BASE}/goals/sort").mock(
+        return_value=Response(201, json={"suggested": 1, "tips": 1})
+    )
+
+    await sort_backlog(
+        SortBacklogInput(
+            project="arc",
+            items=[{"goal_id": "#arc-12", "feature": "login", "size": "small", "place": "next", "why": "Quick"}],
+            tips=[{"kind": "same", "goal_ids": ["#arc-12", "#arc-13"], "ask": "Same?", "why": "Twins"}],
+        )
+    )
+
+    assert _sent(route) == {
+        "items": [
+            {
+                "goalId": GOAL, "systemId": WEB, "featureId": LOGIN,
+                "size": "small", "place": "next", "why": "Quick",
+            }
+        ],
+        "tips": [{"kind": "same", "goalIds": [GOAL, OTHER], "ask": "Same?", "why": "Twins"}],
+    }
+    assert [call.request.method for call in api.calls if call.request.method != "GET"] == ["POST"]
