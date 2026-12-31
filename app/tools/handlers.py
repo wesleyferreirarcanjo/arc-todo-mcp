@@ -9,6 +9,7 @@ from mcp.types import ImageContent, TextContent
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import last_board, remember_board, resolve_board_scope
 from app.caller_auth import normalize_caller_token, require_caller_token
+from app.goal_link import link_goal
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.task_include import normalize_include, project_payload
 from app.tool_registry import (
@@ -991,6 +992,7 @@ async def create_project_diagram(input: CreateProjectDiagramInput) -> str:
         _diagrams_collection_path(input.organization_id, input.project_id),
         json_body=body,
     )
+    data = {**data, **await link_goal(input.goal_id, "diagram", data["id"])}
     return arc_todo_client.format_result(data)
 
 
@@ -1238,6 +1240,7 @@ async def create_project_wireframe(input: CreateProjectWireframeInput) -> str:
         _wireframes_collection_path(input.organization_id, input.project_id),
         json_body=body,
     )
+    data = {**data, **await link_goal(input.goal_id, "wireframe", data["id"])}
     return arc_todo_client.format_result(data)
 
 

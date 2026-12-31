@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.arc_todo_client import ArcTodoApiError, arc_todo_client
 from app.board_scope import resolve_board_scope
+from app.goal_link import LINK_ERRORS, goal_scope, link_goal
 from app.tool_registry import VERIFICATION_ENABLED, CallerTokenInput, register_tool
 
 Ref = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:/-]{1,200}$")]
@@ -85,6 +86,7 @@ class Save(Project):
     id: UUID
     baseRevision: int = Field(ge=0)
     draft: dict[str, Any]
+    goal_id: str | None = Field(None, max_length=50)
 
 
 class Recording(Project):
@@ -112,6 +114,8 @@ class Start(Project):
     environment: Ref
     options: Options
     requestId: Ref
+    goal_id: str | None = Field(None, max_length=50)
+    line_id: str | None = Field(None, max_length=36)
 
 
 class Answer(Project):
@@ -220,8 +224,9 @@ async def workflow_get(input: Detail):
 
 @workflow("save", 2, Save, "Save a complete draft once per workflow id and baseRevision. Use a fresh UUID and 0 to create.")
 async def workflow_save(input: Save):
-    row = await input.request(f"workflows/{input.id}/revisions", body=input.payload("id"))
-    return result(pick(row, ("id", "workflowId", "revision")))
+    row = await input.request(f"workflows/{input.id}/revisions", body=input.payload("id", "goal_id"))
+    link = await link_goal(input.goal_id, "workflow", str(input.id))
+    return result({**pick(row, ("id", "workflowId", "revision")), **link})
 
 
 @workflow("import", 3, Recording, "Import a sanitized extension recording once per source and revision for review.")
@@ -234,7 +239,21 @@ async def workflow_start(input: Start):
     selection = input.payload()["selection"]
     body = selection if isinstance(selection, dict) else {"revisionRefs": selection}
     body.update(input.options.model_dump(exclude_none=True), environmentRef=input.environment, requestId=input.requestId)
-    return result(await input.request("qa-runs", body=body))
+    failed = None
+    if input.goal_id:
+        try:
+            body["goalId"] = (await goal_scope(input.goal_id))[2]
+            if input.line_id:
+                body["lineId"] = input.line_id
+        except LINK_ERRORS as exc:
+            failed = str(exc)
+    elif input.line_id:
+        failed = "Pass goal_id with line_id."
+    data = await input.request("qa-runs", body=body)
+    failed = data.pop("linkError", failed)
+    if failed:
+        data["link_failed"] = f"Started, but not linked to the goal: {failed}"
+    return result(data)
 
 
 @workflow("pending", 5, Page, "Resume pending decisions with the returned cursor. Restart without cursor for a new poll.")
