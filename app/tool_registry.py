@@ -171,27 +171,27 @@ class GetOrganizationInput(CallerTokenInput):
 
 
 class CreateOrganizationInput(CallerTokenInput):
-    name: str = Field(description="Organization name")
+    name: str
     slug: str | None = Field(
         default=None,
-        description="Optional lowercase slug with hyphens",
+        description="Lowercase with hyphens",
     )
     color: str | None = Field(
         default=None,
-        description="Optional hex color (e.g. #737373)",
+        description="Hex, e.g. #737373",
     )
 
 
 class UpdateOrganizationInput(CallerTokenInput):
     organization_id: str = Field(description="Organization UUID")
-    name: str | None = Field(default=None, description="Organization name")
+    name: str | None = None
     slug: str | None = Field(
         default=None,
-        description="Optional lowercase slug with hyphens",
+        description="Lowercase with hyphens",
     )
     color: str | None = Field(
         default=None,
-        description="Optional hex color (e.g. #737373)",
+        description="Hex, e.g. #737373",
     )
 
 
@@ -218,7 +218,7 @@ class CreateProjectInput(CallerTokenInput):
     description: str | None = None
     color: str | None = Field(
         default=None,
-        description="Optional hex color (e.g. #8778a3)",
+        description="Hex, e.g. #8778a3",
     )
 
 
@@ -234,22 +234,22 @@ class UpdateProjectInput(CallerTokenInput):
     description: str | None = Field(default=None, description="Project description")
     color: str | None = Field(
         default=None,
-        description="Optional hex color (e.g. #8778a3)",
+        description="Hex, e.g. #8778a3",
     )
 
 
 class ListTasksInput(CallerTokenInput):
     organization_id: str | None = Field(
         default=None,
-        description="Organization UUID or slug. Omit to use the last board from this MCP session.",
+        description="UUID or slug. Omit for the last board.",
     )
     project_id: str | None = Field(
         default=None,
-        description="Project UUID, acronym (ski), slug, or name. Omit to use the last board.",
+        description="UUID, acronym, slug or name. Omit for the last board.",
     )
     project: str | None = Field(
         default=None,
-        description="Project acronym, slug, or name (e.g. ski, skill, cursor).",
+        description="Acronym, slug or name.",
     )
     status: str | None = Field(
         default=None,
@@ -259,36 +259,29 @@ class ListTasksInput(CallerTokenInput):
         default=None,
         description="low | medium | high | critical",
     )
-    parent_task_id: str | None = Field(
-        default=None,
-        description="Filter by parent task UUID or friendly ID",
-    )
+    parent_task_id: str | None = None
     category: str | None = Field(
         default=None,
         description="coding | meeting | design | marketing | other",
     )
-    is_bug: bool | None = Field(
-        default=None,
-        description="Filter tasks flagged as bugs",
-    )
+    is_bug: bool | None = None
     q: str | None = Field(
         default=None,
-        description="Case-insensitive title substring. Use this for duplicate checks instead of listing the whole board.",
+        description="Title substring, any case; for duplicate checks.",
     )
     limit: int | None = Field(
         default=None,
         ge=1,
         le=200,
-        description="Max rows to return (1-200).",
     )
     parents_only: bool | None = Field(
         default=None,
-        description="If true, return only parent tasks (parentTaskId is null).",
+        description="Only parent tasks.",
     )
     include: str = Field(
         default="summary",
         description=(
-            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
+            "summary | plan (+business, planCode) | qa (+testDescription, checklist, bug fields) | full"
         ),
     )
 
@@ -301,38 +294,37 @@ class ProjectTaskScopeInput(CallerTokenInput):
 class ListProjectTasksInput(CallerTokenInput):
     organization_id: str | None = Field(
         default=None,
-        description="Organization UUID or slug. Optional when project is an acronym/slug or after get_task in this session.",
+        description="UUID or slug. Optional when project is an acronym/slug or after get_task.",
     )
     project_id: str | None = Field(
         default=None,
-        description="Project UUID, acronym, slug, or name.",
+        description="UUID, acronym, slug or name.",
     )
     project: str | None = Field(
         default=None,
-        description="Project acronym, slug, or name (e.g. ski, skill, cursor).",
+        description="Acronym, slug or name.",
     )
     status: str | None = Field(
         default=None,
-        description="todo | in_progress | dev_test | qa_test | done. Omit to include every status.",
+        description="todo | in_progress | dev_test | qa_test | done. Omit for all.",
     )
     q: str | None = Field(
         default=None,
-        description="Case-insensitive title substring for duplicate checks.",
+        description="Title substring, any case.",
     )
     limit: int | None = Field(
         default=None,
         ge=1,
         le=200,
-        description="Max rows to return (1-200).",
     )
     parents_only: bool | None = Field(
         default=None,
-        description="If true, return only parent tasks (parentTaskId is null).",
+        description="Only parent tasks.",
     )
     include: str = Field(
         default="summary",
         description=(
-            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
+            "summary | plan (+business, planCode) | qa (+testDescription, checklist, bug fields) | full"
         ),
     )
 
@@ -406,13 +398,13 @@ class GetTaskInput(OptionalTaskScopeInput, VerificationInput):
     include: str = Field(
         default="plan",
         description=(
-            "summary (ids/flags) | plan (+business+planCode) | qa (+testDescription+checklist+bug fields) | full"
+            "summary | plan (+business, planCode) | qa (+testDescription, checklist, bug fields) | full"
         ),
     )
 
 
 class AddTaskCommentInput(OptionalTaskScopeInput):
-    body: str = Field(description="Comment text to post on the task")
+    body: str
 
 
 class GetTaskBugFlagInput(OptionalTaskScopeInput):
@@ -453,7 +445,7 @@ class CreateTaskBugFlagInput(OptionalTaskScopeInput):
 
 
 class DownloadTaskEvidenceInput(OptionalTaskScopeInput):
-    evidence_id: str = Field(description="Task evidence (image/video) UUID")
+    evidence_id: str
 
 
 class DownloadTaskLogInput(OptionalTaskScopeInput):
@@ -501,46 +493,37 @@ class TaskReviewWorkflow(BaseModel, extra="forbid"):
 
 class TaskMetadata(BaseModel, extra="allow"):
     reviewWorkflow: TaskReviewWorkflow | None = Field(
-        default=None, description="Optional display-only plan. Use manual/manual-v1 with step-1 through step-10, "
-        "or fictional-inbox/postinfinito-inbox-v1 with priority then discovery in the configured project. "
-        "Never include actions or URLs. Omit to preserve, null to clear. A plan grants no browser access. "
-        "All serialized task metadata combined must fit 16,384 UTF-16 code units.",
+        default=None, description="Display-only plan: manual/manual-v1 with step-1..step-10, or fictional-inbox/postinfinito-inbox-v1 with priority then discovery (configured project). No actions or URLs; grants no browser access. Omit to keep, null to clear. All task metadata: max 16,384 UTF-16 units.",
     )
 
 
 class CreateTaskInput(CallerTokenInput, VerificationWriteInput):
     organization_id: str | None = Field(
         default=None,
-        description="Organization UUID or slug. Optional when project is an acronym/slug.",
+        description="UUID or slug. Optional when project is an acronym/slug.",
     )
     project_id: str | None = Field(
         default=None,
-        description="Project UUID. Prefer `project` with an acronym or slug.",
+        description="Prefer `project`.",
     )
     project: str | None = Field(
         default=None,
-        description="Project acronym, slug, or name (e.g. ski, skill, cursor). Preferred over UUIDs.",
+        description="Acronym, slug or name. Preferred over UUIDs.",
     )
     title: str
     description: str | None = None
     business_description: str | None = Field(
         default=None,
-        description="Business intent, scope, and acceptance criteria",
+        description="Intent, scope, acceptance criteria",
     )
-    plan_code_description: str | None = Field(
-        default=None,
-        description="Technical execution plan for agents or developers",
-    )
-    test_description: str | None = Field(
-        default=None,
-        description="Verification steps for Dev Test, QA Test, and final checks",
-    )
+    plan_code_description: str | None = None
+    test_description: str | None = None
     status: str = "todo"
     criticity: str = "medium"
     due_date: str | None = None
     parent_task_id: str | None = Field(
         default=None,
-        description="Parent task UUID or friendly ID for one-level subtasks",
+        description="Makes a one-level subtask",
     )
     category: str = Field(
         default="other",
@@ -549,15 +532,13 @@ class CreateTaskInput(CallerTokenInput, VerificationWriteInput):
     metadata: TaskMetadata | None = Field(
         default=None,
         description=(
-            "Structured metadata. For coding tasks: repositoryUrl, branch, commits, "
-            "pullRequestUrl, deploymentUrl, implementationNotes"
+            "For coding tasks: repositoryUrl, branch, commits, pullRequestUrl, deploymentUrl, implementationNotes"
         ),
     )
     include: str = Field(
         default="ack",
         description=(
-            "Response shape: ack | summary | plan | qa | full. Default ack "
-            "(id/title/status only)."
+            "ack | summary | plan | qa | full. ack is id/title/status."
         ),
     )
 
@@ -567,22 +548,16 @@ class UpdateTaskInput(OptionalTaskScopeInput, VerificationWriteInput):
     description: str | None = None
     business_description: str | None = Field(
         default=None,
-        description="Business intent, scope, and acceptance criteria",
+        description="Intent, scope, acceptance criteria",
     )
-    plan_code_description: str | None = Field(
-        default=None,
-        description="Technical execution plan for agents or developers",
-    )
-    test_description: str | None = Field(
-        default=None,
-        description="Verification steps for Dev Test, QA Test, and final checks",
-    )
+    plan_code_description: str | None = None
+    test_description: str | None = None
     status: str | None = None
     criticity: str | None = None
     due_date: str | None = None
     parent_task_id: str | None = Field(
         default=None,
-        description="Parent task UUID or friendly ID; null detaches subtask",
+        description="null detaches the subtask",
     )
     category: str | None = Field(
         default=None,
@@ -591,39 +566,35 @@ class UpdateTaskInput(OptionalTaskScopeInput, VerificationWriteInput):
     metadata: TaskMetadata | None = Field(
         default=None,
         description=(
-            "Structured metadata. For coding tasks: repositoryUrl, branch, commits, "
-            "pullRequestUrl, deploymentUrl, implementationNotes"
+            "For coding tasks: repositoryUrl, branch, commits, pullRequestUrl, deploymentUrl, implementationNotes"
         ),
     )
     is_bug: bool | None = Field(
         default=None,
         description=(
-            "Report or solve a bug. true = mark as open bug (requires bug_reason, "
-            "moves status to todo); false = mark bug solved."
+            "true: report an open bug (needs bug_reason, moves to todo). false: mark it solved."
         ),
     )
     bug_reason: str | None = Field(
         default=None,
-        description="Required non-blank reason when reporting a bug (is_bug=true)",
+        description="Required with is_bug=true",
     )
     re_report: bool | None = Field(
         default=None,
         description=(
-            "Set true with is_bug=true to report a task that is already a bug "
-            "again; records a 'reported again' history row."
+            "With is_bug=true: report an existing bug again (adds a history row)."
         ),
     )
     qa_checklist_state: dict[str, Any] | None = Field(
         default=None,
         description=(
-            "QA checklist state: checkedItemIds, buggedItemIds, buggedItemNotes"
+            "checkedItemIds, buggedItemIds, buggedItemNotes"
         ),
     )
     include: str = Field(
         default="ack",
         description=(
-            "Response shape: ack | summary | plan | qa | full. Default ack "
-            "(id/title/status only). Do not use this tool to only change status — use move_task."
+            "ack | summary | plan | qa | full. ack is id/title/status."
         ),
     )
 
@@ -638,27 +609,27 @@ class GetProjectDiagramInput(ListProjectDiagramsInput):
 
 
 class CreateProjectDiagramInput(ListProjectDiagramsInput):
-    title: str = Field(description="Diagram title (required, non-empty)")
+    title: str
     scene_json: dict[str, Any] | None = Field(
         default=None,
-        description="Optional Excalidraw scene JSON (elements, appState, files)",
+        description="Excalidraw scene (elements, appState, files)",
     )
     thumbnail: str | None = Field(
         default=None,
-        description="Optional base64 data-URL thumbnail for list cards",
+        description="base64 data URL",
     )
     goal_id: str | None = Field(default=None, max_length=50)
 
 
 class UpdateProjectDiagramInput(GetProjectDiagramInput):
-    title: str | None = Field(default=None, description="New diagram title")
+    title: str | None = None
     scene_json: dict[str, Any] | None = Field(
         default=None,
-        description="Excalidraw scene JSON (elements, appState, files)",
+        description="Excalidraw scene (elements, appState, files)",
     )
     thumbnail: str | None = Field(
         default=None,
-        description="Optional base64 data-URL thumbnail for list cards",
+        description="base64 data URL",
     )
 
 
@@ -675,26 +646,25 @@ class GetProjectWireframeInput(ProjectWireframeScopeInput):
     include: Literal["outline", "slice"] | None = Field(
         default=None,
         description=(
-            "outline: title, revision, length, screen ids and block names. "
-            "slice: a bounded excerpt. Omit for the full HTML document."
+            "outline: screen ids and block names. slice: an excerpt."
         ),
     )
     q: str | None = Field(
         default=None,
         min_length=1,
         max_length=512,
-        description="slice only: literal text to find",
+        description="slice only: literal text",
     )
     start: int | None = Field(
         default=None,
         ge=0,
-        description="slice only: offset to read or search from (the previous next)",
+        description="slice only: offset (the previous next)",
     )
     limit: int | None = Field(
         default=None,
         ge=1,
         le=4096,
-        description="slice only: excerpt size in characters (default 1200)",
+        description="slice only: characters (default 1200)",
     )
 
     @model_validator(mode="after")
@@ -706,37 +676,37 @@ class GetProjectWireframeInput(ProjectWireframeScopeInput):
 
 
 class CreateProjectWireframeInput(ListProjectWireframesInput):
-    title: str = Field(description="Wireframe title (required, non-empty)")
+    title: str
     html: str | None = Field(
         default=None,
-        description="Optional HTML document (inline CSS/JS; may contain several #page- sections). Omitted → two-screen starter.",
+        description="Inline CSS/JS; may hold #page- sections. Omit for a two-screen starter.",
     )
     goal_id: str | None = Field(default=None, max_length=50)
 
 
 class WireframeEdit(BaseModel):
     before: str = Field(
-        min_length=1, description="Literal text that occurs exactly once in the HTML"
+        min_length=1, description="Must occur exactly once"
     )
-    after: str = Field(description="Replacement text")
+    after: str
 
 
 class UpdateProjectWireframeInput(ProjectWireframeScopeInput):
-    title: str | None = Field(default=None, description="New wireframe title")
+    title: str | None = None
     html: str | None = Field(
         default=None,
-        description="HTML document (inline CSS/JS; may contain several #page- sections)",
+        description="Whole document",
     )
     base_revision: str | None = Field(
         default=None,
         pattern=r"^[0-9a-f]{64}$",
-        description="Revision from an outline or slice read; required with edits",
+        description="From outline or slice; required with edits",
     )
     edits: list[WireframeEdit] | None = Field(
         default=None,
         min_length=1,
         max_length=50,
-        description="Small replacements applied all-or-nothing. Cannot be sent with html.",
+        description="All-or-nothing; not with html.",
     )
 
     @model_validator(mode="after")
@@ -759,13 +729,13 @@ class DesignProjectInput(CallerTokenInput):
 class ListDesignComponentsInput(DesignProjectInput):
     include: Literal["summary"] | None = Field(
         default=None,
-        description="summary: ids, paths, names and change stamps of active components, without trees",
+        description="summary: names and change stamps, no trees",
     )
     ids: list[str] | None = Field(
         default=None,
         min_length=1,
         max_length=50,
-        description="Return only these components, with their trees",
+        description="Only these, with trees",
     )
 
     @model_validator(mode="after")
@@ -777,7 +747,7 @@ class ListDesignComponentsInput(DesignProjectInput):
 
 class CreateDesignInput(DesignProjectInput):
     title: str | None = Field(
-        default=None, description="Design title (defaults to the project name)"
+        default=None, description="Defaults to the project name"
     )
 
 
@@ -796,7 +766,7 @@ class DesignPageMembership(DesignProjectInput, extra="forbid"):
 
 
 class CreateDesignPageInput(DesignPageMembership):
-    name: DesignName = Field(description="Page name, e.g. Pricing")
+    name: DesignName
 
 
 class ListDesignPagesInput(DesignPageMembership):
@@ -807,8 +777,7 @@ class ListDesignPagesInput(DesignPageMembership):
     review_status: Literal["none", "approved", "changes_requested", "changed_since_approval"] | None = Field(
         None,
         description=(
-            "Review state a person set on the page. changed_since_approval = approved, then edited. "
-            "Read only: no tool sets review status."
+            "Set by a person; no tool sets it. changed_since_approval = approved, then edited."
         ),
     )
 
@@ -887,60 +856,57 @@ class UpdateDesignOrganizationInput(DesignProjectInput, extra="forbid"):
 
 
 class RenameDesignPageInput(DesignPageInput):
-    name: str = Field(description="New page name")
+    name: str
 
 
 class ApplyDesignOpsInput(DesignPageInput):
     base_version: int = Field(
-        ge=1, description="The page version you read; a stale value is rejected with a conflict"
+        ge=1, description="Version you read; stale = conflict"
     )
     ops: list[dict[str, Any]] = Field(
         min_length=1,
         description=(
-            "Ordered operations, applied all-or-nothing: "
-            "{op:'add', parent_id: id|null, index?, node}, {op:'update', id, patch}, "
-            "{op:'move', id, parent_id: id|null, index}, {op:'delete', id}."
+            "In order: {op:'add', parent_id: id|null, index?, node}, {op:'update', id, patch}, {op:'move', id, parent_id: id|null, index}, {op:'delete', id}."
         ),
     )
     agent_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = Field(
-        None, description="Your agent product name, e.g. Claude Code. Shown to reviewers as a label."
+        None, description="e.g. Claude Code"
     )
     task_ref: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = Field(
-        None, description="The Arc Todo task id you are working on, e.g. #arc-1055."
+        None, description="e.g. #arc-1055"
     )
 
 
 class UploadDesignImageInput(DesignProjectInput):
-    filename: str = Field(description="File name, e.g. hero.png")
-    mime: str = Field(description="image/png, image/jpeg, image/webp or image/gif")
-    data_base64: str = Field(description="Image bytes, base64 encoded (20 MB max)")
+    filename: str
+    mime: str = Field(description="image/png, jpeg, webp or gif")
+    data_base64: str
 
 
 class UploadDesignFontInput(DesignProjectInput):
-    family: str = Field(description="CSS font family name, e.g. Fraunces")
-    weight: str = Field(default="400", description="One weight, or a variable font's range, e.g. 100 900")
-    style: Literal["normal", "italic"] = Field(default="normal", description="Font style")
+    family: str = Field(description="CSS family, e.g. Fraunces")
+    weight: str = Field(default="400", description="400, or a variable range: 100 900")
+    style: Literal["normal", "italic"] = Field(default="normal")
     unicode_range: str | None = Field(
-        default=None, description="CSS unicode-range when the file covers part of the alphabet"
+        default=None, description="CSS unicode-range of a partial file"
     )
-    data_base64: str = Field(description="Font file bytes, base64 encoded (about 1.4 MB max)")
+    data_base64: str
 
 
 class ListDesignCommentsInput(DesignProjectInput):
-    page_id: str | None = Field(default=None, description="Only comments on this page")
+    page_id: str | None = None
     status: Literal["open", "resolved"] = Field(
-        default="open", description="Thread status filter (default open)"
-    )
+        default="open")
 
 
 class ReplyDesignCommentInput(DesignProjectInput):
-    comment_id: str = Field(description="Design comment UUID (first comment of the thread)")
-    body: str = Field(description="Reply text")
+    comment_id: str = Field(description="First comment of the thread")
+    body: str
 
 
 class ResolveDesignCommentInput(DesignProjectInput):
-    comment_id: str = Field(description="Design comment UUID (first comment of the thread)")
-    note: str = Field(description="Reply posted on the thread before it is resolved (required)")
+    comment_id: str = Field(description="First comment of the thread")
+    note: str = Field(description="Posted before resolving")
 
     @field_validator("note")
     @classmethod
@@ -951,64 +917,60 @@ class ResolveDesignCommentInput(DesignProjectInput):
 
 
 class SaveDesignVersionInput(DesignPageInput):
-    name: str = Field(description="Version name, e.g. Before agent")
+    name: str = Field(description="e.g. Before agent")
 
 
 class PairDesignReviewInput(DesignProjectInput):
     code: str = Field(
         min_length=8,
         max_length=20,
-        description="Single-use code the designer shows under Review > Connect agent (e.g. ABCD-EF23)",
+        description="From Review > Connect agent, e.g. ABCD-EF23",
     )
     agent_name: str = Field(
-        min_length=1, max_length=80, description="Name the designer sees while paired, e.g. Claude Code"
+        min_length=1, max_length=80, description="Shown to the designer, e.g. Claude Code"
     )
 
 
 class DesignReviewSessionInput(DesignProjectInput):
-    session_id: str = Field(description="Review session id returned by pair_design_review")
+    session_id: str = Field(description="From pair_design_review")
 
 
 class GetDesignReviewRequestsInput(DesignReviewSessionInput):
     after: int = Field(
-        default=0, ge=0, description="Return requests and events with seq greater than this (the last cursor you got)"
+        default=0, ge=0, description="Your last cursor"
     )
     wait: int = Field(
         default=0,
         ge=0,
         le=20,
-        description="Seconds to hold the call when nothing is new; returns as soon as a request or outcome arrives",
+        description="Seconds",
     )
 
 
 class ProposeDesignReviewInput(DesignReviewSessionInput):
-    label: str = Field(min_length=1, max_length=80, description="Short name the designer sees, e.g. Bolder title")
-    base_version: int = Field(ge=1, description="page.version from the request you are answering")
+    label: str = Field(min_length=1, max_length=80, description="Shown to the designer, e.g. Bolder title")
+    base_version: int = Field(ge=1, description="page.version of the request")
     ops: list[dict[str, Any]] = Field(
         min_length=1,
         description=(
-            "Proposed operations, same shapes as apply_design_ops. Copy content may be targeted as "
-            "'copyId/innerKey' with override fields only (fill, stroke, opacity, visible, image, text). "
-            "Nothing is saved until the designer accepts."
+            "Shapes of apply_design_ops. Copy content: target 'copyId/innerKey' with override fields only (fill, stroke, opacity, visible, image, text)."
         ),
     )
-    request_id: str | None = Field(default=None, description="request_id this proposal answers")
-    page_id: str | None = Field(
-        default=None, description="Page this proposal changes; defaults to the page of request_id"
-    )
+    request_id: str | None = None
+    page_id: str | None = None
     proposal_id: str | None = Field(
-        default=None, description="Your own UUID for this proposal; resending the same id is ignored"
+        default=None, description="Your UUID; a resend is ignored"
     )
 
 
 class SetDesignReviewStatusInput(DesignReviewSessionInput):
-    state: Literal["working", "idle"] = Field(description="working while you handle a request, idle when done")
+    state: Literal["working", "idle"]
     message: str | None = Field(
         default=None,
         max_length=280,
-        description="Short line the designer sees, e.g. Reading the board or a question that needs an answer",
+        description="Shown to the designer",
     )
-    request_id: str | None = Field(default=None, description="request_id you are working on")
+    request_id: str | None = None
 
 
 class GetNameSessionInput(CallerTokenInput):
@@ -1139,11 +1101,11 @@ class UpdateProjectQaInfoInput(GetProjectQaInfoInput, extra="forbid"):
 GoalStage = Literal["backlog", "discuss", "ready", "running", "done"]
 GoalPlace = Literal["new", "next", "later", "dropped"]
 GoalKind = Literal["goal", "bug"]
-GOAL_PROJECT_DESCRIPTION = "Project acronym, slug, or name (e.g. arc)."
+GOAL_PROJECT_DESCRIPTION = "Acronym, slug or name."
 
 
 class ListGoalsInput(CallerTokenInput):
-    project: str | None = Field(default=None, description="Project acronym, slug, or name. Omit for all.")
+    project: str | None = Field(default=None, description="Omit for all.")
     stage: GoalStage | None = None
     place: GoalPlace | None = None
     system: str | None = Field(default=None, description="System name or id; a name needs project.")

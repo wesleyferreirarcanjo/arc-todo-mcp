@@ -13,37 +13,37 @@ from app.tool_registry import CallerTokenInput, register_tool
 class SaveDiscussionInput(CallerTokenInput):
     organization_id: str | None = Field(
         default=None,
-        description="Organization UUID or slug. Optional when project is an acronym/slug.",
+        description="UUID or slug. Optional when project is an acronym/slug.",
     )
     project_id: str | None = Field(
-        default=None, description="Project UUID, acronym, slug, or name."
+        default=None, description="UUID, acronym, slug or name."
     )
     project: str | None = Field(
-        default=None, description="Project acronym, slug, or name (e.g. arc)."
+        default=None, description="Acronym, slug or name."
     )
-    title: str = Field(min_length=1, max_length=200, description="Page title.")
+    title: str = Field(min_length=1, max_length=200)
     blocks: list[dict[str, Any]] = Field(
         min_length=1,
         max_length=60,
-        description="The whole page, top to bottom; replaces the old blocks.",
+        description="The whole page; replaces the old blocks.",
     )
     discussion_id: str | None = Field(
         default=None,
         pattern=UUID_PATTERN.pattern,
-        description="Change this page instead of making a new one.",
+        description="Change this page, not a new one.",
     )
     base_revision: int | None = Field(
         default=None,
         ge=1,
-        description="revision from your last read. Required with discussion_id.",
+        description="From your last read. Required with discussion_id.",
     )
     goal_ids: list[str] | None = Field(
         default=None,
         max_length=100,
-        description="Goals the page plans (friendly ids like arc-1, or UUIDs).",
+        description="Goals the page plans.",
     )
     system: str | None = Field(
-        default=None, max_length=200, description="System name or id the page plans."
+        default=None, max_length=200, description="System it plans."
     )
 
     @model_validator(mode="after")
@@ -54,7 +54,7 @@ class SaveDiscussionInput(CallerTokenInput):
 
 
 class GetDiscussionInput(CallerTokenInput):
-    discussion_id: str = Field(pattern=UUID_PATTERN.pattern, description="Discussion id.")
+    discussion_id: str = Field(pattern=UUID_PATTERN.pattern)
     include: Literal["blocks"] | None = Field(
         default=None, description='"blocks" also returns the page blocks.'
     )

@@ -55,6 +55,7 @@ OPS_GROUPS = {"cloud", "metrics", "observer", "hub"}
 # through more_tools.
 ON_DEMAND_GROUPS = {"names", "seo", "generation"}
 ON_DEMAND_KEYS = {
+    "check_design_layout",
     "create_task_bug_flag",
     "download_task_logs",
     "get_organization",
@@ -64,9 +65,12 @@ ON_DEMAND_KEYS = {
     "list_organization_activity",
     "list_task_logs",
     "publish_skill_inventory",
+    "render_design_region",
+    "set_caller_auth",
     "update_organization",
     "update_project",
     "update_project_qa_info",
+    "workflow_import",
     "workflow_publish",
     "workflow_test_environment_save",
     "workflow_test_environments",
@@ -88,8 +92,12 @@ def split_ops_keys(enabled_keys: set[str]) -> tuple[set[str], set[str], set[str]
 
 # Texts repeated across dozens of tools, shortened in the advertised schema only.
 _SHORT_TEXT = {
-    "Organization UUID": "UUID",
-    "Project UUID": "UUID",
+    # The field name and type already say these.
+    "Organization UUID": None,
+    "Project UUID": None,
+    "Design page UUID": None,
+    "Project diagram UUID": None,
+    "Project wireframe UUID": None,
     "Organization UUID; only when task_id is a UUID": None,
     "Project UUID; only when task_id is a UUID": None,
     "Task UUID or friendly ID like arc-1 or #arc-1": (
@@ -100,7 +108,7 @@ _SHORT_TEXT = {
 
 def _slim_schema(node: Any) -> Any:
     """Drop noise from an advertised schema: titles, null defaults, minimum lengths,
-    additionalProperties: false, and long forms of repeated texts.
+    additionalProperties on true or false, and long forms of repeated texts.
 
     An optional field also loses its null branch, unless its description mentions
     null (there null is a real value). Calls are validated against the full schema,
@@ -116,7 +124,8 @@ def _slim_schema(node: Any) -> Any:
             continue
         if key in ("minLength", "minItems") and isinstance(value, int):
             continue
-        if key == "additionalProperties" and value is False:
+        # True is the JSON Schema default; False is still enforced on every call.
+        if key == "additionalProperties" and isinstance(value, bool):
             continue
         if key == "description" and isinstance(value, str) and value in _SHORT_TEXT:
             if _SHORT_TEXT[value]:
@@ -159,7 +168,8 @@ def _more_tools(on_demand: set[str], *, authenticated: bool = False) -> Tool:
         name=MORE_TOOLS,
         description=(
             "Describe or run a less common Arc Todo tool: naming sessions, SEO sites and "
-            "audits, generation jobs, task logs, bug flags, organization and project settings, project QA info."
+            "audits, generation jobs, task logs, bug flags, organization and project settings, project QA info, "
+            "design layout checks and region images, workflow import, caller auth."
         ),
         inputSchema={"type": "object", "properties": properties, "required": ["name"]},
     )
