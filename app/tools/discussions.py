@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import Field, model_validator
+
+from app.arc_todo_client import arc_todo_client
+from app.board_scope import resolve_board_scope
+from app.task_id_resolver import UUID_PATTERN, resolve_task_scope
+from app.tool_registry import CallerTokenInput, register_tool
+
+
+class SaveDiscussionInput(CallerTokenInput):
+    organization_id: str | None = Field(
+        default=None,
+        description="Organization UUID or slug. Optional when project is an acronym/slug.",
+    )
+    project_id: str | None = Field(
+        default=None, description="Project UUID, acronym, slug, or name."
+    )
+    project: str | None = Field(
+        default=None, description="Project acronym, slug, or name (e.g. arc)."
+    )
+    title: str = Field(min_length=1, max_length=200, description="Page title.")
+    blocks: list[dict[str, Any]] = Field(
+        min_length=1,
+        max_length=60,
+        description="The whole page, top to bottom; replaces the old blocks.",
+    )
+    discussion_id: str | None = Field(
+        default=None,
+        pattern=UUID_PATTERN.pattern,
+        description="Change this page instead of making a new one.",
+    )
+    base_revision: int | None = Field(
+        default=None,
+        ge=1,
+        description="revision from your last read. Required with discussion_id.",
+    )
+    goal_ids: list[str] | None = Field(
+        default=None,
+        max_length=100,
+        description="Goals the page plans (friendly ids like arc-1, or UUIDs).",
+    )
+    system: str | None = Field(
+        default=None, max_length=200, description="System name or id the page plans."
+    )
+
+    @model_validator(mode="after")
+    def _revision_with_id(self) -> "SaveDiscussionInput":
+        if self.discussion_id and self.base_revision is None:
+            raise ValueError("base_revision is required with discussion_id.")
+        return self
+
+
+class GetDiscussionInput(CallerTokenInput):
+    discussion_id: str = Field(pattern=UUID_PATTERN.pattern, description="Discussion id.")
+    include: Literal["blocks"] | None = Field(
+        default=None, description='"blocks" also returns the page blocks.'
+    )
+
+
+def _url(discussion_id: str, org_id: str, project_id: str) -> str:
+    return f"/discuss/{discussion_id}?org={org_id}&project={project_id}"
+
+
+@register_tool(
+    key="save_discussion",
+    group="tasks",
+    display_name="Save discussion page",
+    description=(
+        "Show a plan as a page a person answers. Returns {id, url, revision}; url is a path on "
+        "the Arc Todo web app. Each block has a stable id, kind, title?: text{text}; "
+        "steps{steps:[{id,title,what?,gets?,built?}]}; choice{question,why?,"
+        "options:[{id,label,what?,recommended?}]}; compare{question?,options:[...+good[],bad[]]}; "
+        "flow{nodes:[{id,label,when?}],edges:[{from,to,label?,when?}]}; "
+        "lanes{lanes:[{id,label,when?,items:[{id,label,state?,when?}]}],summary?:[{text,when?}]} "
+        "(state: working|waits|needs_you|done); table{columns[],rows[][]}; "
+        "picture{evidence_id | design_page_id}; sketch{html}; note{}. when = "
+        "{choiceBlockId:[optionId]}. At most one recommended option per block. No other fields. "
+        "Answers survive new revisions; a changed question is marked stale. "
+        "On a 409 read again, then redo."
+    ),
+    sort_order=390,
+    input_model=SaveDiscussionInput,
+)
+async def save_discussion(input: SaveDiscussionInput) -> str:
+    org_id, project_id = await resolve_board_scope(
+        arc_todo_client,
+        organization_id=input.organization_id,
+        project_id=input.project_id,
+        project=input.project,
+        use_last=True,
+        required=True,
+    )
+    path = f"/organizations/{org_id}/projects/{project_id}/discussions"
+    body: dict[str, Any] = {"title": input.title, "blocks": input.blocks}
+    if input.goal_ids is not None:
+        body["goal_ids"] = [
+            (await resolve_task_scope(arc_todo_client, goal))["task_id"]
+            for goal in input.goal_ids
+        ]
+    if input.system is not None:
+        body["system"] = input.system
+    if input.discussion_id:
+        body["base_revision"] = input.base_revision
+        data = await arc_todo_client.request(
+            "PUT", f"{path}/{input.discussion_id}", json_body=body
+        )
+    else:
+        data = await arc_todo_client.request("POST", path, json_body=body)
+    return arc_todo_client.format_result(
+        {
+            "id": data["id"],
+            "url": _url(data["id"], org_id, project_id),
+            "revision": data["revision"],
+        }
+    )
+
+
+@register_tool(
+    key="get_discussion",
+    group="tasks",
+    display_name="Get discussion answers",
+    description=(
+        "Read a discussion page: the person's answers in words, the questions still open and "
+        "the answers gone stale. Pass include=\"blocks\" to also read the page before changing it."
+    ),
+    sort_order=391,
+    input_model=GetDiscussionInput,
+)
+async def get_discussion(input: GetDiscussionInput) -> str:
+    data = await arc_todo_client.request("GET", f"/discussions/{input.discussion_id}")
+    result = {
+        "id": data["id"],
+        "url": _url(data["id"], data["organization_id"], data["project_id"]),
+        "title": data["title"],
+        "revision": data["revision"],
+        "state": data["state"],
+        "goal_ids": data["task_ids"],
+        **data["summary"],
+    }
+    if input.include == "blocks":
+        result["blocks"] = data["blocks"]
+    return arc_todo_client.format_result(result)
