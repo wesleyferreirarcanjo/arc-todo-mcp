@@ -9,6 +9,7 @@ from app.arc_todo_client import arc_todo_client
 from app.board_scope import last_board, remember_board, resolve_board_scope
 from app.task_id_resolver import is_uuid, resolve_task_scope
 from app.tool_registry import (
+    AskPersonInput,
     GetGoalInput,
     ImportGoalsInput,
     ListGoalsInput,
@@ -401,7 +402,6 @@ async def report_job(input: ReportJobInput) -> str | list[TextContent]:
     return [TextContent(type="text", text=result), *messages] if messages else result
 
 
-
 @register_tool(
     key="import_goals",
     group="goals",
@@ -467,3 +467,22 @@ async def start_goals(input: StartGoalsInput) -> str:
     if why := NOT_STARTED.get(data.get("none")):
         data["why"] = why
     return arc_todo_client.format_result(data)
+
+
+@register_tool(
+    key="ask_person",
+    group="goals",
+    display_name="Ask person",
+    description="Ask only about money, real customers, data loss, taste or two equal paths.",
+    sort_order=43,
+    input_model=AskPersonInput,
+)
+async def ask_person(input: AskPersonInput) -> str:
+    org_id, project_id, goal_id = await _goal_scope(input.goal_id, last_board())
+    remember_board(org_id, project_id)
+    need = await arc_todo_client.request(
+        "POST",
+        f"{_project_path(org_id, project_id)}/goals/{goal_id}/needs",
+        json_body={"kind": input.kind, "body": input.body, "agent": mcp_caller()["agent_name"]},
+    )
+    return arc_todo_client.format_result(need)

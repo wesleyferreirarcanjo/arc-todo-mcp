@@ -10,6 +10,7 @@ from app.board_scope import reset_last_board
 from app.mcp_server import ON_DEMAND_KEYS
 from app.tool_registry import (
     MCP_TOOL_REGISTRY,
+    AskPersonInput,
     GetGoalInput,
     ImportGoalsInput,
     ListGoalsInput,
@@ -21,6 +22,7 @@ from app.tool_registry import (
     TakeJobInput,
 )
 from app.tools.goals import (
+    ask_person,
     get_goal,
     import_goals,
     list_goals,
@@ -398,3 +400,18 @@ async def test_sort_backlog_sends_ids_and_only_suggests(api):
         "tips": [{"kind": "same", "goalIds": [GOAL, OTHER], "ask": "Same?", "why": "Twins"}],
     }
     assert [call.request.method for call in api.calls if call.request.method != "GET"] == ["POST"]
+
+
+@pytest.mark.asyncio
+async def test_ask_person_sends_the_question_as_an_agent(api):
+    route = api.post(f"{BASE}/goals/{GOAL}/needs").mock(
+        return_value=Response(201, json={"id": OTHER, "kind": "approve", "state": "open"})
+    )
+    body = {"ask": "Right?", "url": "https://test.local", "checked": [], "build": "b1"}
+
+    with caller_scope("s1", "Claude"):
+        result = await ask_person(AskPersonInput(goal_id="#arc-12", kind="approve", body=body))
+
+    assert _sent(route) == {"kind": "approve", "body": body, "agent": "Claude"}
+    assert route.calls[0].request.headers["x-arc-source"] == "mcp"
+    assert json.loads(result)["state"] == "open"

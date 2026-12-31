@@ -29,11 +29,13 @@ class ArcTodoClient:
         return self._token
 
     def _auth_headers(self, *, allow_service_account: bool = False) -> dict[str, str]:
+        # Says an agent is calling: the API refuses what only a person may do.
+        source = {"X-Arc-Source": "mcp"}
         caller = get_caller_token()
         if caller:
-            return {"Authorization": f"Bearer {caller}"}
+            return {"Authorization": f"Bearer {caller}", **source}
         if allow_service_account and self._token:
-            return {"Authorization": f"Bearer {self._token}"}
+            return {"Authorization": f"Bearer {self._token}", **source}
         raise ArcTodoApiError(
             MISSING_CALLER_TOKEN_MESSAGE,
             401,
