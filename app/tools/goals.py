@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.arc_todo_client import arc_todo_client
+from app.board_scope import last_board, remember_board, resolve_board_scope
+from app.task_id_resolver import is_uuid, resolve_task_scope
+from app.tool_registry import (
+    GetGoalInput,
+    ListGoalsInput,
+    SaveGoalsInput,
+    SaveSystemsInput,
+    register_tool,
+)
+
+OLD_TEXT_LIMIT = 4000
+OLD_TEXT_NOTE = '\n[cut: get_task(include="full") has the rest]'
+
+
+def _rows(data: Any) -> list[dict[str, Any]]:
+    if isinstance(data, dict):
+        return data.get("items") or []
+    return data or []
+
+
+def _project_path(org_id: str, project_id: str) -> str:
+    return f"/organizations/{org_id}/projects/{project_id}"
+
+
+async def _scope(project: str) -> tuple[str, str]:
+    return await resolve_board_scope(arc_todo_client, project=project)
+
+
+async def _goal_scope(goal_id: str, fallback: tuple[str, str] | None) -> tuple[str, str, str]:
+    """(organization, project, goal UUID) for a number like #arc-12 or a UUID."""
+    found = await resolve_task_scope(arc_todo_client, goal_id)
+    org_id, project_id = found.get("organization_id"), found.get("project_id")
+    if not org_id or not project_id:
+        if not fallback:
+            raise ValueError("Pass the goal number, like #arc-12, instead of its UUID.")
+        org_id, project_id = fallback
+    return org_id, project_id, found["task_id"]
+
+
+async def _systems(org_id: str, project_id: str) -> list[dict[str, Any]]:
+    """Flat rows: a system has no parentId, a feature has its system's id."""
+    path = f"{_project_path(org_id, project_id)}/systems"
+    flat: list[dict[str, Any]] = []
+    for row in _rows(await arc_todo_client.request("GET", path)):
+        flat.append(row)
+        flat += [{**f, "parentId": row["id"]} for f in row.get("features") or []]
+    return list({row["id"]: row for row in flat}.values())
+
+
+def _match(rows: list[dict[str, Any]], value: str, what: str) -> dict[str, Any]:
+    wanted = value.strip().casefold()
+    found = [r for r in rows if r["id"] == value or r["name"].strip().casefold() == wanted]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        ids = ", ".join(r["id"] for r in found)
+        raise ValueError(f"More than one {what} is named '{value}'. Pass its id: {ids}")
+    names = ", ".join(sorted(r["name"] for r in rows)) or "none yet"
+    raise ValueError(f"No {what} named '{value}'. Existing: {names}")
+
+
+def _place_in_system(body: dict[str, Any], rows: list[dict[str, Any]] | None) -> None:
+    """Turn system/feature (name or id) into systemId/featureId."""
+    system_id = None
+    if "system" in body:
+        value = body.pop("system")
+        if value and not is_uuid(value):
+            value = _match([r for r in rows if not r.get("parentId")], value, "system")["id"]
+        system_id = body["systemId"] = value
+    if "feature" in body:
+        value = body.pop("feature")
+        if value and not is_uuid(value):
+            features = [
+                r for r in rows
+                if r.get("parentId") and (not system_id or r["parentId"] == system_id)
+            ]
+            feature = _match(features, value, "feature")
+            value = feature["id"]
+            body["systemId"] = feature["parentId"]
+        body["featureId"] = value
+
+
+def _needs_names(*values: str | None) -> bool:
+    return any(value and not is_uuid(value) for value in values)
+
+
+@register_tool(
+    key="list_goals",
+    group="goals",
+    display_name="List goals",
+    description="List goals of one project or all, as short rows. Read one with get_goal.",
+    sort_order=35,
+    input_model=ListGoalsInput,
+)
+async def list_goals(input: ListGoalsInput) -> str:
+    params: dict[str, Any] = {
+        key: value
+        for key, value in (
+            ("stage", input.stage),
+            ("place", input.place),
+            ("kind", input.kind),
+            ("q", input.q),
+            ("limit", input.limit),
+        )
+        if value
+    }
+    scope = await _scope(input.project) if input.project else None
+    systems: dict[str, str] = {}
+    if scope:
+        params["projectId"] = scope[1]
+    if input.system:
+        if is_uuid(input.system):
+            params["systemId"] = input.system
+        elif not scope:
+            raise ValueError("Pass project with a system name.")
+        else:
+            rows = [r for r in await _systems(*scope) if not r.get("parentId")]
+            params["systemId"] = _match(rows, input.system, "system")["id"]
+
+    data = await arc_todo_client.request("GET", "/goals", params=params)
+    goals = _rows(data)
+
+    wanted = {g["projectId"] for g in goals if g.get("systemId")}
+    if wanted:
+        if scope:
+            orgs = {scope[1]: scope[0]}
+        else:
+            summary = _rows(await arc_todo_client.request("GET", "/goals/summary"))
+            orgs = {p["projectId"]: p["organizationId"] for p in summary}
+        for project_id in wanted & orgs.keys():
+            for row in await _systems(orgs[project_id], project_id):
+                systems[row["id"]] = row["name"]
+
+    result: dict[str, Any] = {"goals": []}
+    for goal in goals:
+        need = goal.get("need")
+        row = {
+            "number": goal["displayId"],
+            "title": goal["title"],
+            "stage": goal.get("stage"),
+            "place": goal.get("place"),
+            "size": goal.get("size"),
+            "system": systems.get(goal.get("systemId"), goal.get("systemId")),
+            "need": {"kind": need["kind"], "question": need["question"]} if need else None,
+            "waitsFor": goal.get("waitsFor"),
+        }
+        result["goals"].append({k: v for k, v in row.items() if v})
+    if isinstance(data, dict) and data.get("next"):
+        result["more"] = True
+    return arc_todo_client.format_result(result)
+
+
+@register_tool(
+    key="get_goal",
+    group="goals",
+    display_name="Get goal",
+    description="Read one full goal: done-when lines, limits, jobs, needs and notes.",
+    sort_order=36,
+    input_model=GetGoalInput,
+)
+async def get_goal(input: GetGoalInput) -> str:
+    org_id, project_id, goal_id = await _goal_scope(input.goal_id, last_board())
+    remember_board(org_id, project_id)
+    goal = await arc_todo_client.request(
+        "GET", f"{_project_path(org_id, project_id)}/goals/{goal_id}"
+    )
+    old = goal.get("old") or {}
+    for key, value in old.items():
+        if isinstance(value, str) and len(value) > OLD_TEXT_LIMIT:
+            old[key] = value[:OLD_TEXT_LIMIT] + OLD_TEXT_NOTE
+    if goal.get("systemId") or goal.get("featureId"):
+        names = {r["id"]: r["name"] for r in await _systems(org_id, project_id)}
+        goal["system"] = names.get(goal.get("systemId"))
+        goal["feature"] = names.get(goal.get("featureId"))
+    return arc_todo_client.format_result(goal)
+
+
+@register_tool(
+    key="save_goals",
+    group="goals",
+    display_name="Save goals",
+    description="Create goals, or change those sent with an id: fields replace, but lines and jobs only add, never remove or reset.",
+    sort_order=37,
+    input_model=SaveGoalsInput,
+)
+async def save_goals(input: SaveGoalsInput) -> str:
+    org_id, project_id = await _scope(input.project)
+    cache: dict[str, list[dict[str, Any]]] = {}
+    creates: list[tuple[int, dict[str, Any]]] = []
+    changes: list[tuple[int, str, dict[str, Any]]] = []
+
+    # Resolve every name and number before the first write, so a typo saves nothing.
+    for index, item in enumerate(input.items):
+        body = item.model_dump(exclude_unset=True)
+        goal_id = body.pop("id", None)
+        goal_org, goal_project = org_id, project_id
+        if goal_id:
+            goal_org, goal_project, goal_id = await _goal_scope(goal_id, (org_id, project_id))
+        if _needs_names(body.get("system"), body.get("feature")) and goal_project not in cache:
+            cache[goal_project] = await _systems(goal_org, goal_project)
+        _place_in_system(body, cache.get(goal_project))
+        if body.get("after"):
+            body["after"] = [
+                (await resolve_task_scope(arc_todo_client, other))["task_id"]
+                for other in body["after"]
+            ]
+        if goal_id:
+            changes.append((index, f"{_project_path(goal_org, goal_project)}/goals/{goal_id}", body))
+        else:
+            creates.append((index, body))
+
+    # Changes first: repeating them after a failed create is harmless, the reverse is not.
+    saved: dict[int, dict[str, Any]] = {}
+    for index, path, body in changes:
+        saved[index] = await arc_todo_client.request("PATCH", path, json_body=body)
+    if creates:
+        data = await arc_todo_client.request(
+            "POST",
+            f"{_project_path(org_id, project_id)}/goals",
+            json_body={"items": [body for _, body in creates]},
+        )
+        saved.update(zip((index for index, _ in creates), _rows(data)))
+    return arc_todo_client.format_result(
+        [
+            {"number": goal["displayId"], "title": goal["title"]}
+            for _, goal in sorted(saved.items())
+        ]
+    )
+
+
+@register_tool(
+    key="save_systems",
+    group="goals",
+    display_name="Save systems",
+    description="Create or change a project's systems and features. An existing id or name is changed.",
+    sort_order=38,
+    input_model=SaveSystemsInput,
+)
+async def save_systems(input: SaveSystemsInput) -> str:
+    org_id, project_id = await _scope(input.project)
+    path = f"{_project_path(org_id, project_id)}/systems"
+    rows = await _systems(org_id, project_id)
+
+    async def save(item: Any, parent_id: str | None) -> dict[str, str]:
+        body = item.model_dump(exclude_unset=True, exclude_none=True, exclude={"id", "features"})
+        row_id = item.id
+        if not row_id:
+            name = item.name.strip().casefold()
+            row_id = next(
+                (
+                    r["id"] for r in rows
+                    if r.get("parentId") == parent_id and r["name"].strip().casefold() == name
+                ),
+                None,
+            )
+        if row_id:
+            await arc_todo_client.request("PATCH", f"{path}/{row_id}", json_body=body)
+        else:
+            if parent_id:
+                body["parentId"] = parent_id
+            row_id = (await arc_todo_client.request("POST", path, json_body=body))["id"]
+            rows.append({"id": row_id, "name": item.name, "parentId": parent_id})
+        return {"id": row_id, "name": item.name}
+
+    result = []
+    for system in input.systems:
+        entry: dict[str, Any] = await save(system, None)
+        if system.features:
+            entry["features"] = [await save(feature, entry["id"]) for feature in system.features]
+        result.append(entry)
+    return arc_todo_client.format_result(result)

@@ -1,0 +1,200 @@
+import json
+
+import pytest
+import respx
+from httpx import Response
+
+from app.arc_todo_client import arc_todo_client
+from app.board_scope import reset_last_board
+from app.tool_registry import (
+    MCP_TOOL_REGISTRY,
+    GetGoalInput,
+    ListGoalsInput,
+    SaveGoalsInput,
+    SaveSystemsInput,
+)
+from app.tools.goals import get_goal, list_goals, save_goals, save_systems
+
+ORG = "57df4a79-d87d-40e1-9fb0-2da29d8ebecf"
+PROJECT = "d576e04d-f683-4b88-a374-0aab28a4be10"
+GOAL = "22222222-2222-2222-2222-222222222222"
+OTHER = "33333333-3333-3333-3333-333333333333"
+WEB = "44444444-4444-4444-4444-444444444444"
+LOGIN = "55555555-5555-5555-5555-555555555555"
+BASE = f"http://api.test/organizations/{ORG}/projects/{PROJECT}"
+SYSTEMS = [
+    {"id": WEB, "name": "Web", "parentId": None},
+    {"id": LOGIN, "name": "Login", "parentId": WEB},
+]
+
+
+@pytest.fixture(autouse=True)
+def api(monkeypatch, caller_auth):
+    monkeypatch.setattr(arc_todo_client, "_base_url", "http://api.test")
+    reset_last_board()
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("http://api.test/scope/resolve").mock(
+            return_value=Response(
+                200,
+                json={"status": "resolved", "organization": {"id": ORG}, "project": {"id": PROJECT}},
+            )
+        )
+        for number, goal_id in (("#arc-12", GOAL), ("#arc-13", OTHER)):
+            mock.get("http://api.test/tasks/resolve", params={"identifier": number}).mock(
+                return_value=Response(
+                    200, json={"id": goal_id, "organizationId": ORG, "projectId": PROJECT}
+                )
+            )
+        mock.get(f"{BASE}/systems").mock(return_value=Response(200, json=SYSTEMS))
+        yield mock
+
+
+def _sent(route, call=0):
+    return json.loads(route.calls[call].request.content)
+
+
+@pytest.mark.asyncio
+async def test_list_goals_filters_and_answers_short_rows(api):
+    route = api.get("http://api.test/goals").mock(
+        return_value=Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": GOAL, "displayId": "#arc-12", "title": "Sign in", "projectId": PROJECT,
+                        "stage": "ready", "place": "next", "size": None, "systemId": WEB,
+                        "need": None, "waitsFor": ["#arc-13"], "jobs": {"done": 0, "total": 1},
+                    }
+                ],
+                "next": "abc",
+            },
+        )
+    )
+
+    result = await list_goals(ListGoalsInput(project="arc", stage="ready", system="web"))
+
+    assert dict(route.calls[0].request.url.params) == {
+        "projectId": PROJECT, "stage": "ready", "systemId": WEB, "limit": "50",
+    }
+    assert json.loads(result) == {
+        "goals": [
+            {
+                "number": "#arc-12", "title": "Sign in", "stage": "ready", "place": "next",
+                "system": "Web", "waitsFor": ["#arc-13"],
+            }
+        ],
+        "more": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_goal_reads_by_number_and_cuts_old_texts(api):
+    api.get(f"{BASE}/goals/{GOAL}").mock(
+        return_value=Response(
+            200,
+            json={
+                "displayId": "#arc-12", "systemId": WEB, "featureId": LOGIN,
+                "old": {"plan": "x" * 5000, "overview": "short", "hasComments": True},
+            },
+        )
+    )
+
+    goal = json.loads(await get_goal(GetGoalInput(goal_id="#arc-12")))
+
+    assert (goal["system"], goal["feature"]) == ("Web", "Login")
+    assert goal["old"]["plan"].startswith("x" * 4000 + "\n[cut:")
+    assert 'get_task(include="full")' in goal["old"]["plan"]
+    assert goal["old"]["overview"] == "short"
+
+
+@pytest.mark.asyncio
+async def test_save_goals_creates_and_changes_in_one_call(api):
+    create = api.post(f"{BASE}/goals").mock(
+        return_value=Response(201, json={"items": [{"displayId": "#arc-20", "title": "New one"}]})
+    )
+    change = api.patch(f"{BASE}/goals/{GOAL}").mock(
+        return_value=Response(200, json={"displayId": "#arc-12", "title": "Sign in"})
+    )
+
+    result = await save_goals(
+        SaveGoalsInput(
+            project="arc",
+            items=[
+                {"title": "New one", "feature": "login", "after": ["#arc-13"], "lines": ["Works"]},
+                {"id": "#arc-12", "stage": "running", "system": None},
+            ],
+        )
+    )
+
+    assert _sent(create) == {
+        "items": [
+            {
+                "title": "New one", "systemId": WEB, "featureId": LOGIN,
+                "after": [OTHER], "lines": ["Works"],
+            }
+        ]
+    }
+    assert _sent(change) == {"stage": "running", "systemId": None}
+    assert json.loads(result) == [
+        {"number": "#arc-20", "title": "New one"},
+        {"number": "#arc-12", "title": "Sign in"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unknown_system_name_lists_the_names_and_saves_nothing(api):
+    create = api.post(f"{BASE}/goals")
+    change = api.patch(f"{BASE}/goals/{GOAL}")
+
+    with pytest.raises(ValueError, match="No system named 'Phone'. Existing: Web"):
+        await save_goals(
+            SaveGoalsInput(
+                project="arc",
+                items=[{"id": "#arc-12", "title": "A"}, {"title": "B", "system": "Phone"}],
+            )
+        )
+
+    assert not create.called and not change.called
+
+
+@pytest.mark.asyncio
+async def test_save_goals_change_sends_only_the_new_lines_and_jobs(api):
+    """The API only adds lines and jobs, so the tool must not read or resend the old ones."""
+    change = api.patch(f"{BASE}/goals/{GOAL}").mock(
+        return_value=Response(200, json={"displayId": "#arc-12", "title": "Sign in"})
+    )
+
+    await save_goals(
+        SaveGoalsInput(
+            project="arc",
+            items=[{"id": "#arc-12", "lines": ["Extra"], "jobs": [{"title": "Test it"}]}],
+        )
+    )
+
+    assert _sent(change) == {"lines": ["Extra"], "jobs": [{"title": "Test it"}]}
+    description = next(t.description for t in MCP_TOOL_REGISTRY if t.key == "save_goals")
+    assert "lines and jobs only add, never remove or reset" in description
+
+
+def test_a_new_goal_needs_a_title():
+    with pytest.raises(ValueError, match="needs a title"):
+        SaveGoalsInput(project="arc", items=[{"stage": "ready"}])
+
+
+@pytest.mark.asyncio
+async def test_save_systems_changes_by_name_and_creates_the_rest(api):
+    change = api.patch(f"{BASE}/systems/{WEB}").mock(return_value=Response(200, json={}))
+    create = api.post(f"{BASE}/systems").mock(return_value=Response(201, json={"id": OTHER}))
+
+    result = await save_systems(
+        SaveSystemsInput(
+            project="arc",
+            systems=[{"name": "web", "about": "Site", "features": [{"name": "Search", "shared": True}]}],
+        )
+    )
+
+    assert _sent(change) == {"name": "web", "about": "Site"}
+    assert _sent(create) == {"name": "Search", "shared": True, "parentId": WEB}
+    assert json.loads(result) == [
+        {"id": WEB, "name": "web", "features": [{"id": OTHER, "name": "Search"}]}
+    ]

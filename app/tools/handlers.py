@@ -574,7 +574,7 @@ async def get_task(input: GetTaskInput) -> str:
     key="create_task",
     group="tasks",
     display_name="Create task",
-    description="Create a task in a project. Optional parent_task_id creates a direct subtask.",
+    description="Create a task in a project. Optional parent_task_id creates a direct subtask. For goals use save_goals.",
     sort_order=23,
     input_model=CreateTaskInput,
 )
@@ -607,7 +607,7 @@ async def create_task(input: CreateTaskInput) -> str:
     key="move_task",
     group="tasks",
     display_name="Move task",
-    description="Change only a task's board status. Prefer this over update_task for column moves.",
+    description="Change only a task's board status. Prefer this over update_task for column moves. For goals use save_goals.",
     sort_order=24,
     input_model=MoveTaskInput,
 )

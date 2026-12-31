@@ -1106,3 +1106,74 @@ class UpdateProjectQaInfoInput(GetProjectQaInfoInput):
         default=None,
         description="Free-text navigation and conventions. Empty string clears. Omit to keep current.",
     )
+
+
+GoalStage = Literal["backlog", "discuss", "ready", "running", "done"]
+GoalPlace = Literal["new", "next", "later", "dropped"]
+GoalKind = Literal["goal", "bug"]
+GOAL_PROJECT_DESCRIPTION = "Project acronym, slug, or name (e.g. arc)."
+
+
+class ListGoalsInput(CallerTokenInput):
+    project: str | None = Field(default=None, description="Project acronym, slug, or name. Omit for all.")
+    stage: GoalStage | None = None
+    place: GoalPlace | None = None
+    system: str | None = Field(default=None, description="System name or id; a name needs project.")
+    kind: GoalKind | None = None
+    q: str | None = Field(default=None, description="Search text or full goal number.")
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class GetGoalInput(CallerTokenInput):
+    goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
+
+
+class GoalJobItem(BaseModel, extra="forbid"):
+    title: str
+    steps: list[str] | None = None
+
+
+class GoalItem(BaseModel, extra="forbid"):
+    id: str | None = Field(default=None, description="Number or UUID of the goal to change.")
+    title: str | None = Field(default=None, description="Required for a new goal.")
+    objective: str | None = None
+    kind: GoalKind | None = None
+    system: str | None = Field(default=None, description="System name or id.")
+    feature: str | None = Field(default=None, description="Feature name or id.")
+    place: GoalPlace | None = None
+    size: Literal["small", "medium", "large"] | None = None
+    stage: GoalStage | None = None
+    lines: list[str] | None = Field(default=None, description='"Done when" lines.')
+    limits: list[str] | None = None
+    jobs: list[GoalJobItem] | None = None
+    after: list[str] | None = Field(default=None, description="Numbers of goals it waits for.")
+    touches: list[str] | None = None
+
+    @model_validator(mode="after")
+    def new_goal_has_title(self):
+        if not self.id and not self.title:
+            raise ValueError("A new goal needs a title.")
+        return self
+
+
+class SaveGoalsInput(CallerTokenInput):
+    project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
+    items: list[GoalItem] = Field(min_length=1, max_length=50)
+
+
+class GoalFeatureItem(BaseModel, extra="forbid"):
+    id: str | None = None
+    name: str = Field(min_length=1)
+    shared: bool | None = None
+
+
+class GoalSystemItem(BaseModel, extra="forbid"):
+    id: str | None = None
+    name: str = Field(min_length=1)
+    about: str | None = None
+    features: list[GoalFeatureItem] | None = None
+
+
+class SaveSystemsInput(CallerTokenInput):
+    project: str = Field(description=GOAL_PROJECT_DESCRIPTION)
+    systems: list[GoalSystemItem] = Field(min_length=1)
