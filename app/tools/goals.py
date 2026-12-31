@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agent_runs import mcp_caller
+from mcp.types import TextContent
+
+from app.agent_runs import mcp_caller, report_messages
 from app.arc_todo_client import arc_todo_client
 from app.board_scope import last_board, remember_board, resolve_board_scope
 from app.task_id_resolver import is_uuid, resolve_task_scope
@@ -345,7 +347,7 @@ async def take_job(input: TakeJobInput) -> str:
     sort_order=40,
     input_model=ReportJobInput,
 )
-async def report_job(input: ReportJobInput) -> str:
+async def report_job(input: ReportJobInput) -> str | list[TextContent]:
     org_id, project_id, goal_id = await _goal_scope(input.goal_id, last_board())
     remember_board(org_id, project_id)
     body = input.model_dump(exclude_none=True, exclude={"goal_id", "arc_todo_token"})
@@ -353,4 +355,7 @@ async def report_job(input: ReportJobInput) -> str:
     data = await arc_todo_client.request(
         "POST", f"{_project_path(org_id, project_id)}/goals/{goal_id}/report", json_body=body
     )
-    return arc_todo_client.format_result(data or {"ok": True})
+    data = data or {"ok": True}
+    messages = report_messages(data.pop("messages", None) or [])
+    result = arc_todo_client.format_result(data)
+    return [TextContent(type="text", text=result), *messages] if messages else result

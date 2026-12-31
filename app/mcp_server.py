@@ -303,7 +303,9 @@ def build_mcp_server(
             )
         remember_session_token(session_id, token)
 
-        return _as_tool_content(result) + messages
+        content = _as_tool_content(result)
+        # A report answer may already carry a message the heartbeat brings too.
+        return content + [message for message in messages if message not in content]
 
     session_manager = StreamableHTTPSessionManager(server)
     return server, session_manager

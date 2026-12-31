@@ -22,6 +22,8 @@ SKIP_TOOLS = frozenset(
 )
 HEARTBEAT_TIMEOUT_S = 5.0
 MESSAGE_PREFIX = "[Arc Todo · message from the user]"
+# The API's words (agent-runs.util.ts); a report answer sends a stop without them.
+STOP_TEXT = "The user asked you to stop. Finish no further steps and reply to the user."
 
 
 _caller: ContextVar[tuple[str | None, str]] = ContextVar("mcp_caller", default=(None, "Agent"))
@@ -70,6 +72,17 @@ def format_message(message: Mapping[str, Any]) -> TextContent:
     else:
         body = f"REDIRECT: {message.get('text', '')}"
     return TextContent(type="text", text=f"{MESSAGE_PREFIX} {body}")
+
+
+def report_messages(messages: list[Mapping[str, Any]]) -> list[TextContent]:
+    """The messages of a report answer ({id, kind, body?}), each id once."""
+    unique = {message["id"]: message for message in messages}
+    return [
+        format_message(
+            {"kind": m["kind"], "text": STOP_TEXT if m["kind"] == "stop" else m.get("body", "")}
+        )
+        for m in unique.values()
+    ]
 
 
 async def heartbeat(
