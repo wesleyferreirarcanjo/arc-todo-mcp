@@ -122,3 +122,31 @@ async def test_take_job_holds_under_the_name_of_the_calling_agent(monkeypatch, c
 
     assert not called.root.isError, called.root.content
     assert taken == {"mcp_session_id": f"agent:{agent}", "agent_name": agent}
+
+
+@pytest.mark.asyncio
+async def test_report_job_shows_the_messages_of_its_run_once(monkeypatch, caller_auth):
+    stop = "The user asked you to stop. Finish no further steps and reply to the user."
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/agent-runs/heartbeat":
+            return {"run_id": "r1", "messages": [{"kind": "stop", "text": stop}]}
+        if path == "/tasks/resolve":
+            return {"id": "g1", "organizationId": "o1", "projectId": "p1"}
+        redirect = {"id": "m1", "kind": "redirect", "body": "Use the blue token"}
+        return {"run_id": "r1", "state": "working", "messages": [redirect, redirect, {"id": "m2", "kind": "stop"}]}
+
+    monkeypatch.setattr(arc_todo_client, "request", fake_request)
+    monkeypatch.setattr(mcp_server, "_caller_token_from_request", lambda *a, **k: "token-abc")
+    server, _ = build_mcp_server({"report_job"})
+    arguments = {"goal_id": "#arc-9", "job_id": "#arc-10", "run_id": "r1", "state": "working"}
+    called = await server.request_handlers[CallToolRequest](
+        CallToolRequest(method="tools/call", params=CallToolRequestParams(name="report_job", arguments=arguments))
+    )
+
+    assert not called.root.isError, called.root.content
+    assert [c.text for c in called.root.content] == [
+        '{"run_id":"r1","state":"working"}',
+        f"{MESSAGE_PREFIX} REDIRECT: Use the blue token",
+        f"{MESSAGE_PREFIX} STOP: {stop}",
+    ]
