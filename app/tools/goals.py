@@ -23,6 +23,7 @@ from app.tool_registry import (
 )
 
 OLD_TEXT_LIMIT = 4000
+STEP_TEXT_LIMIT = 300
 OLD_TEXT_NOTE = '\n[cut: get_task(include="full") has the rest]'
 
 
@@ -30,6 +31,12 @@ def _rows(data: Any) -> list[dict[str, Any]]:
     if isinstance(data, dict):
         return data.get("items") or []
     return data or []
+
+
+def _cut(texts: dict[str, Any] | None, limit: int) -> None:
+    for key, value in (texts or {}).items():
+        if isinstance(value, str) and len(value) > limit:
+            texts[key] = value[:limit] + OLD_TEXT_NOTE
 
 
 def _project_path(org_id: str, project_id: str) -> str:
@@ -178,10 +185,10 @@ async def get_goal(input: GetGoalInput) -> str:
     goal = await arc_todo_client.request(
         "GET", f"{_project_path(org_id, project_id)}/goals/{goal_id}"
     )
-    old = goal.get("old") or {}
-    for key, value in old.items():
-        if isinstance(value, str) and len(value) > OLD_TEXT_LIMIT:
-            old[key] = value[:OLD_TEXT_LIMIT] + OLD_TEXT_NOTE
+    _cut(goal.get("old"), OLD_TEXT_LIMIT)
+    # A step that was a card keeps its texts; take_job gives the agent that builds it all of them.
+    for job in goal.get("jobs") or []:
+        _cut(job.get("card"), STEP_TEXT_LIMIT)
     if goal.get("systemId") or goal.get("featureId"):
         names = {r["id"]: r["name"] for r in await _systems(org_id, project_id)}
         goal["system"] = names.get(goal.get("systemId"))
@@ -376,6 +383,7 @@ async def take_job(input: TakeJobInput) -> str:
         return arc_todo_client.format_result({**taken, "why": why})
 
     taken["limits"] = goal.get("limits") or []
+    _cut((taken.get("job") or {}).get("card"), OLD_TEXT_LIMIT)
     notes = sorted(taken.get("notes") or [], key=lambda n: n.get("createdAt") or "")[-3:]
     taken["notes"] = notes
     if taken.get("check"):

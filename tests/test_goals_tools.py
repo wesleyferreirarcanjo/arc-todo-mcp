@@ -114,6 +114,7 @@ async def test_get_goal_reads_by_number_and_cuts_old_texts(api):
             json={
                 "displayId": "#arc-12", "systemId": WEB, "featureId": LOGIN,
                 "old": {"plan": "x" * 5000, "overview": "short", "hasComments": True},
+                "jobs": [{"title": "Was a card", "card": {"plan": "y" * 900, "hasComments": True}}, {"title": "New"}],
             },
         )
     )
@@ -124,6 +125,20 @@ async def test_get_goal_reads_by_number_and_cuts_old_texts(api):
     assert goal["old"]["plan"].startswith("x" * 4000 + "\n[cut:")
     assert 'get_task(include="full")' in goal["old"]["plan"]
     assert goal["old"]["overview"] == "short"
+    assert goal["jobs"][0]["card"]["plan"].startswith("y" * 300 + "\n[cut:")
+    assert goal["jobs"][0]["card"]["hasComments"] is True
+
+
+@pytest.mark.asyncio
+async def test_take_job_gives_the_texts_of_a_step_that_was_a_card(api):
+    _goal_read(api)
+    job = {**TAKEN["job"], "card": {"plan": "y" * 900, "overview": "z" * 5000}}
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(return_value=Response(200, json={**TAKEN, "job": job}))
+
+    card = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))["job"]["card"]
+
+    assert card["plan"] == "y" * 900
+    assert card["overview"].startswith("z" * 4000 + "\n[cut:")
 
 
 @pytest.mark.asyncio
