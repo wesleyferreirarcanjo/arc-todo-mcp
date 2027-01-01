@@ -195,6 +195,83 @@ async def test_save_goals_change_sends_only_the_new_lines_and_jobs(api):
     assert "lines and jobs only add, never remove or reset" in description
 
 
+@pytest.mark.asyncio
+async def test_save_goals_sends_agents_and_what_each_step_waits_for_and_touches(api):
+    create = api.post(f"{BASE}/goals").mock(
+        return_value=Response(201, json={"items": [{"displayId": "#arc-20", "title": "Module"}]})
+    )
+    change = api.patch(f"{BASE}/goals/{GOAL}").mock(
+        return_value=Response(200, json={"displayId": "#arc-12", "title": "Sign in"})
+    )
+    # Titles, numbers and UUIDs of steps go as given: the API resolves them.
+    jobs = [
+        {"title": "API", "touches": ["api"]},
+        {"title": "Web", "after": ["API", "#arc-13", OTHER], "touches": ["web"]},
+    ]
+
+    await save_goals(
+        SaveGoalsInput(
+            project="arc",
+            items=[
+                {"title": "Module", "agents": 2, "jobs": jobs},
+                {"id": "#arc-12", "agents": None, "jobs": [{"title": "Web", "after": []}]},
+            ],
+        )
+    )
+
+    assert _sent(create)["items"][0] == {"title": "Module", "agents": 2, "jobs": jobs, "addedBy": "ai"}
+    assert _sent(change) == {"agents": None, "jobs": [{"title": "Web", "after": []}]}
+    assert not [c for c in api.calls if c.request.url.params.get("identifier") == "#arc-13"]
+
+
+@pytest.mark.parametrize("agents", [0, 101])
+def test_agents_is_from_1_to_100(agents):
+    with pytest.raises(ValueError, match="agents"):
+        SaveGoalsInput(project="arc", items=[{"title": "A", "agents": agents}])
+
+
+@pytest.mark.asyncio
+async def test_sort_backlog_suggests_a_group(api):
+    route = api.post(f"{BASE}/goals/sort").mock(return_value=Response(201, json={"tips": 1}))
+    tip = {"kind": "group", "ask": "One module?", "why": "Same part", "parts": ["News"]}
+
+    await sort_backlog(
+        SortBacklogInput(project="arc", items=[], tips=[{**tip, "goal_ids": ["#arc-12", "#arc-13"]}])
+    )
+
+    assert _sent(route)["tips"] == [{**tip, "goalIds": [GOAL, OTHER]}]
+
+
+@pytest.mark.asyncio
+async def test_get_goal_and_start_goals_pass_agents_models_and_waits_through(api):
+    extra = {"agents": 3, "agentModels": {"codex": {"model": "gpt-6.3-astra", "effort": "medium"}}}
+    jobs = [{"title": "Web", "waitsFor": ["#arc-14"], "touches": ["web"]}]
+    _goal_read(api, **extra, jobs=jobs)
+    api.post(f"{BASE}/goals/start").mock(
+        return_value=Response(200, json={**extra, "goals": [{"number": "#arc-12", "jobs": jobs}]})
+    )
+
+    goal = json.loads(await get_goal(GetGoalInput(goal_id="#arc-12")))
+    with caller_scope("s1", "Codex"):
+        started = json.loads(await start_goals(StartGoalsInput(project="arc")))
+
+    assert goal == {**extra, "jobs": jobs}
+    assert started == {**extra, "goals": [{"number": "#arc-12", "jobs": jobs}]}
+
+
+@pytest.mark.asyncio
+async def test_take_job_says_which_steps_the_free_ones_wait_for(api):
+    _goal_read(api, limits=[])
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(
+        return_value=Response(200, json={"none": "step_waits", "for": ["#arc-14"]})
+    )
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))
+
+    assert answer["none"] == "step_waits" and answer["for"] == ["#arc-14"]
+    assert "wait for the steps in `for`" in answer["why"] and "wait for them" in answer["why"]
+
+
 def test_a_new_goal_needs_a_title():
     with pytest.raises(ValueError, match="needs a title"):
         SaveGoalsInput(project="arc", items=[{"stage": "ready"}])

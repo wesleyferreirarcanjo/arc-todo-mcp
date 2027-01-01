@@ -1121,6 +1121,10 @@ class GetGoalInput(CallerTokenInput):
 class GoalJobItem(BaseModel, extra="forbid"):
     title: str
     steps: list[str] | None = None
+    after: list[str] | None = Field(
+        default=None, description="Titles or numbers of this goal's steps it waits for."
+    )
+    touches: list[str] | None = Field(default=None, description="Parts it changes.")
 
 
 class GoalItem(BaseModel, extra="forbid"):
@@ -1135,7 +1139,8 @@ class GoalItem(BaseModel, extra="forbid"):
     stage: GoalStage | None = None
     lines: list[str] | None = Field(default=None, description='"Done when" lines.')
     limits: list[str] | None = None
-    jobs: list[GoalJobItem] | None = None
+    jobs: list[GoalJobItem] | None = Field(default=None, description="The steps.")
+    agents: int | None = Field(default=None, ge=1, le=100, description="Agents working at once.")
     after: list[str] | None = Field(default=None, description="Numbers of goals it waits for.")
     touches: list[str] | None = None
 
@@ -1179,11 +1184,16 @@ class SortItem(BaseModel, extra="forbid"):
 
 
 class SortTip(BaseModel, extra="forbid"):
-    kind: Literal["same", "done", "split", "drop", "first"]
-    goal_ids: list[str] = Field(min_length=1, description="same: the first one stays.")
+    kind: Literal["same", "done", "split", "drop", "first", "group"]
+    goal_ids: list[str] = Field(
+        min_length=1,
+        description="same: the first one stays. group: cards that become steps; the first is the module.",
+    )
     ask: str = Field(min_length=1)
     why: str
-    parts: list[str] | None = Field(default=None, description="split: the new titles.")
+    parts: list[str] | None = Field(
+        default=None, description="split: the new titles. group: [title] makes a new module."
+    )
 
 
 class SortBacklogInput(CallerTokenInput):
@@ -1194,7 +1204,7 @@ class SortBacklogInput(CallerTokenInput):
 
 class TakeJobInput(CallerTokenInput):
     goal_id: str = Field(description="Goal number like #arc-12, or UUID.")
-    job_id: str | None = Field(default=None, description="Omit for the next free job.")
+    job_id: str | None = Field(default=None, description="Omit for the next free step.")
     agent_label: str | None = Field(default=None, max_length=60, description="Name each parallel helper.")
     check: bool | None = Field(default=None, description="Take the second check.")
 
