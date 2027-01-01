@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from mcp.types import ImageContent
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.arc_todo_client import ArcTodoApiError, arc_todo_client
 from app.board_scope import resolve_board_scope
@@ -20,7 +20,7 @@ class Project(CallerTokenInput):
     organization_id: UUID | None = None
     project_id: str = Field(min_length=1, max_length=200, description="UUID or acronym.")
 
-    async def request(self, path, *, body=None, params=None, download=False):
+    async def request(self, path, *, body=None, params=None, download=False, method="POST"):
         org, project = await resolve_board_scope(
             arc_todo_client,
             organization_id=str(self.organization_id) if self.organization_id else None,
@@ -33,7 +33,7 @@ class Project(CallerTokenInput):
             if download:
                 return await arc_todo_client.download(url)
             if body is not None:
-                return await arc_todo_client.request("POST", url, json_body=body)
+                return await arc_todo_client.request(method, url, json_body=body)
             return await arc_todo_client.request("GET", url, params=params)
         except ArcTodoApiError as exc:
             hint = {
@@ -356,6 +356,55 @@ class TestSite(Project):
 @workflow("publish", 15, Publish, "Publish one revision so clips, guides and all-workflow runs use it. Its latest run must have passed. Library owner only.")
 async def workflow_publish(input: Publish):
     return result(await input.request(f"workflows/{input.id}/publish", body={"revision": input.revision}))
+
+
+class Coverage(Project):
+    map_id: str | None = Field(None, max_length=63, description="Product map, e.g. cloud. Omit for the totals of every app.")
+    all: bool = Field(False, description="Return covered and skipped flows too.")
+
+
+class Flow(BaseModel, extra="forbid"):
+    featureId: str = Field(min_length=1, max_length=80)
+    caseId: str = Field("", max_length=80, description="Omit only for a feature without cases.")
+
+
+class Skip(Flow):
+    reason: str | None = Field(
+        min_length=1, max_length=300, description="Why no screen shows its outcome; null removes the mark.")
+
+
+class CoverageSave(Project):
+    map_id: str = Field(min_length=1, max_length=63)
+    id: UUID | None = Field(None, description="Workflow whose flows are replaced.")
+    flows: list[Flow] | None = Field(None, max_length=500, description="Every flow of this map the workflow proves. Empty for none.")
+    skip: Skip | None = Field(None, description="Instead of id and flows: a flow that cannot be tested on a screen.")
+
+    @model_validator(mode="after")
+    def one_change(self):
+        links = self.id is not None and self.flows is not None
+        if links == (self.skip is not None) or (self.skip and (self.id or self.flows is not None)):
+            raise ValueError("Pass id with flows, or skip alone.")
+        return self
+
+
+@workflow("coverage", 20, Coverage, "Read how many flows each app has and which its workflows cover. With map_id: module counts and the flows not covered.")
+async def workflow_coverage(input: Coverage):
+    data = await input.request("workflows/coverage", params={"mapId": input.map_id} if input.map_id else None)
+    if input.map_id and not input.all:
+        for module in data["modules"]:
+            for feature in module["features"]:
+                feature["flows"] = [f for f in feature["flows"] if f["state"] not in ("passed", "skipped")]
+            module["features"] = [f for f in module["features"] if f["flows"]]
+    return result(data)
+
+
+@workflow("coverage_save", 21, CoverageSave, "Replace the flows of one map that a workflow proves, or mark one flow as not testable on a screen. Link a flow only when a step performs it and checks its outcome. Library owner only.")
+async def workflow_coverage_save(input: CoverageSave):
+    if input.skip:
+        path, body = "flow-skips", input.skip.model_dump()
+    else:
+        path, body = f"{input.id}/flows", {"flows": [flow.model_dump() for flow in input.flows]}
+    return result(await input.request(f"workflows/{path}", body={"mapId": input.map_id, **body}, method="PUT"))
 
 
 @workflow("test_environments", 16, Project, "Read the project's test and production environments: address, build and workflow grants.")
