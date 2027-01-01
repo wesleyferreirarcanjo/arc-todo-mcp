@@ -154,3 +154,48 @@ async def test_deleted_reference_preserves_null():
     body = json.loads(route.calls[0].request.content)
     assert body["changedRefs"] == [{"ref": "zip", "fingerprint": None}]
     assert "arc_todo_token" not in body
+
+
+@respx.mock
+async def test_coverage_reads_apps_then_open_flows():
+    def flow(state):
+        return {"caseId": state, "label": state, "state": state, "workflows": []}
+
+    data = {"mapId": "todo", "total": 3, "covered": 1, "skipped": 1, "modules": [
+        {"id": "board", "total": 3, "covered": 1, "skipped": 1, "features": [
+            {"id": "create", "flows": [flow(s) for s in ("passed", "failed", "missing", "skipped")]},
+            {"id": "move", "flows": [flow("passed")]}]}], "unlinked": [], "stale": []}
+    route = respx.get(base + "/workflows/coverage").respond(json=data)
+    with caller_token_scope("caller"):
+        assert json.loads(await call("coverage")) == data
+        assert not route.calls[0].request.url.query
+        short = json.loads(await call("coverage", map_id="todo"))
+        assert dict(route.calls[1].request.url.params) == {"mapId": "todo"}
+        assert json.loads(await call("coverage", map_id="todo", all=True)) == data
+    board = short["modules"][0]
+    assert (board["total"], board["covered"], board["skipped"]) == (3, 1, 1)
+    assert [(f["id"], [x["state"] for x in f["flows"]]) for f in board["features"]] == [("create", ["failed", "missing"])]
+
+
+@respx.mock
+async def test_coverage_save_links_or_skips_but_never_both():
+    flows = respx.put(f"{base}/workflows/{run}/flows").respond(json={})
+    skips = respx.put(base + "/workflows/flow-skips").respond(json={})
+    flow = {"featureId": "create", "caseId": "ok"}
+    with caller_token_scope("caller"):
+        await call("coverage_save", map_id="todo", id=run, flows=[flow, {"featureId": "move"}])
+        await call("coverage_save", map_id="todo", id=run, flows=[])
+        await call("coverage_save", map_id="todo", skip={**flow, "reason": "Internal rule"})
+        await call("coverage_save", map_id="todo", skip={**flow, "reason": None})
+        for bad in [{}, {"id": run}, {"flows": [flow]}, {"skip": flow},
+                    {"id": run, "flows": [flow], "skip": {**flow, "reason": "x"}},
+                    {"id": run, "skip": {**flow, "reason": "x"}}, {"flows": [], "skip": {**flow, "reason": "x"}}]:
+            with pytest.raises(ValidationError):
+                await call("coverage_save", map_id="todo", **bad)
+    sent = [json.loads(c.request.content) for c in [*flows.calls, *skips.calls]]
+    assert sent == [
+        {"mapId": "todo", "flows": [flow, {"featureId": "move", "caseId": ""}]},
+        {"mapId": "todo", "flows": []},
+        {"mapId": "todo", **flow, "reason": "Internal rule"},
+        {"mapId": "todo", **flow, "reason": None},
+    ]

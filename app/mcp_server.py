@@ -70,6 +70,8 @@ ON_DEMAND_KEYS = {
     "update_organization",
     "update_project",
     "update_project_qa_info",
+    "workflow_coverage",
+    "workflow_coverage_save",
     "workflow_import",
     "workflow_publish",
     "workflow_test_environment_save",
