@@ -37,6 +37,11 @@ class SaveDiscussionInput(CallerTokenInput):
         ge=1,
         description="From your last read. Required with discussion_id.",
     )
+    follows: str | None = Field(
+        default=None,
+        pattern=UUID_PATTERN.pattern,
+        description="New next page after this one; the earlier pages stay.",
+    )
     goal_ids: list[str] | None = Field(
         default=None,
         max_length=100,
@@ -50,6 +55,8 @@ class SaveDiscussionInput(CallerTokenInput):
     def _revision_with_id(self) -> "SaveDiscussionInput":
         if self.discussion_id and self.base_revision is None:
             raise ValueError("base_revision is required with discussion_id.")
+        if self.discussion_id and self.follows:
+            raise ValueError("Use discussion_id to change a page, or follows to add the next one.")
         return self
 
 
@@ -103,6 +110,8 @@ async def save_discussion(input: SaveDiscussionInput) -> str:
         ]
     if input.system is not None:
         body["system"] = input.system
+    if input.follows:
+        body["follows"] = input.follows
     if input.discussion_id:
         body["base_revision"] = input.base_revision
         data = await arc_todo_client.request(
@@ -125,7 +134,8 @@ async def save_discussion(input: SaveDiscussionInput) -> str:
     display_name="Get discussion answers",
     description=(
         "Read a discussion page: the person's answers in words, the questions still open and "
-        "the answers gone stale. Pass include=\"blocks\" to also read the page before changing it."
+        "the answers gone stale. pages lists every page of a longer discussion; changed = edited "
+        "after the newest page. Pass include=\"blocks\" to also read the page before changing it."
     ),
     sort_order=391,
     input_model=GetDiscussionInput,
@@ -141,6 +151,8 @@ async def get_discussion(input: GetDiscussionInput) -> str:
         "goal_ids": data["task_ids"],
         **data["summary"],
     }
+    if len(data.get("pages", [])) > 1:
+        result["pages"] = data["pages"]
     if input.include == "blocks":
         result["blocks"] = data["blocks"]
     return arc_todo_client.format_result(result)

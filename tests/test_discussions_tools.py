@@ -61,6 +61,24 @@ async def test_new_page_resolves_goal_ids_and_returns_the_link(caller_auth):
     }
 
 
+def test_a_page_is_changed_or_followed_not_both():
+    with pytest.raises(ValidationError, match="follows"):
+        SaveDiscussionInput(
+            **IDS, title="Plan", blocks=BLOCKS, discussion_id=PAGE, base_revision=1, follows=PAGE,
+        )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_next_page_names_the_one_before(caller_auth):
+    _point_client()
+    route = respx.post(URL).mock(return_value=Response(201, json={"id": PAGE, "revision": 1}))
+    await save_discussion(SaveDiscussionInput(**IDS, title="Details", blocks=BLOCKS, follows=GOAL))
+    assert json.loads(route.calls.last.request.content) == {
+        "title": "Details", "blocks": BLOCKS, "follows": GOAL,
+    }
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_change_sends_base_revision_and_reports_a_conflict(caller_auth):
@@ -89,7 +107,7 @@ async def test_read_gives_words_and_blocks_only_on_request(caller_auth):
     respx.get(f"http://api.test/discussions/{PAGE}").mock(return_value=Response(200, json={
         "id": PAGE, "organization_id": ORG, "project_id": PROJECT, "title": "Plan",
         "revision": 2, "state": "answered", "task_ids": [GOAL], "blocks": BLOCKS,
-        "answers": {}, "summary": summary,
+        "answers": {}, "summary": summary, "pages": [{"id": PAGE, "title": "Plan", "state": "answered"}],
     }))
     out = json.loads(await get_discussion(GetDiscussionInput(discussion_id=PAGE)))
     assert out == {
