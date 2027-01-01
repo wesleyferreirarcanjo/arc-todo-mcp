@@ -23,6 +23,7 @@ from app.tool_registry import (
 )
 
 OLD_TEXT_LIMIT = 4000
+STEP_TEXT_LIMIT = 300
 OLD_TEXT_NOTE = '\n[cut: get_task(include="full") has the rest]'
 
 
@@ -30,6 +31,12 @@ def _rows(data: Any) -> list[dict[str, Any]]:
     if isinstance(data, dict):
         return data.get("items") or []
     return data or []
+
+
+def _cut(texts: dict[str, Any] | None, limit: int) -> None:
+    for key, value in (texts or {}).items():
+        if isinstance(value, str) and len(value) > limit:
+            texts[key] = value[:limit] + OLD_TEXT_NOTE
 
 
 def _project_path(org_id: str, project_id: str) -> str:
@@ -168,7 +175,7 @@ async def list_goals(input: ListGoalsInput) -> str:
     key="get_goal",
     group="goals",
     display_name="Get goal",
-    description="Read one full goal: done-when lines, limits, jobs, needs and notes.",
+    description="Read one full goal: done-when lines, limits, steps (jobs), agents, needs and notes.",
     sort_order=36,
     input_model=GetGoalInput,
 )
@@ -178,10 +185,10 @@ async def get_goal(input: GetGoalInput) -> str:
     goal = await arc_todo_client.request(
         "GET", f"{_project_path(org_id, project_id)}/goals/{goal_id}"
     )
-    old = goal.get("old") or {}
-    for key, value in old.items():
-        if isinstance(value, str) and len(value) > OLD_TEXT_LIMIT:
-            old[key] = value[:OLD_TEXT_LIMIT] + OLD_TEXT_NOTE
+    _cut(goal.get("old"), OLD_TEXT_LIMIT)
+    # A step that was a card keeps its texts; take_job gives the agent that builds it all of them.
+    for job in goal.get("jobs") or []:
+        _cut(job.get("card"), STEP_TEXT_LIMIT)
     if goal.get("systemId") or goal.get("featureId"):
         names = {r["id"]: r["name"] for r in await _systems(org_id, project_id)}
         goal["system"] = names.get(goal.get("systemId"))
@@ -193,7 +200,11 @@ async def get_goal(input: GetGoalInput) -> str:
     key="save_goals",
     group="goals",
     display_name="Save goals",
-    description="Create goals, or change those sent with an id: fields replace, but lines and jobs only add, never remove or reset.",
+    description=(
+        "Create goals, or change those sent with an id: fields replace, but lines and jobs only add, never remove or reset. "
+        "A goal is one whole module; its jobs are the steps. Steps without `after` between them run side by side; "
+        "`agents` is how many work at once. An existing job title sent with after/touches updates only those."
+    ),
     sort_order=37,
     input_model=SaveGoalsInput,
 )
@@ -326,18 +337,19 @@ _MOVE_ON = "Take another goal, or stop."
 NOTHING_TO_TAKE = {
     "all_held": f"Other agents hold every open job. {_MOVE_ON}",
     "waits": f"This goal waits for another goal. {_MOVE_ON}",
-    "touches": f"The free jobs touch the same files as a held job. {_MOVE_ON}",
+    "touches": f"The free steps touch the same files as a held step. {_MOVE_ON}",
     "built_by_you": f"You built part of this goal, so another agent must check it. {_MOVE_ON}",
     "stopped": f"The person stopped this goal, so do not work on it. {_MOVE_ON}",
     "not_ready": f"This goal is not Ready yet, so leave it. {_MOVE_ON}",
-    "done": "This is already done. Omit job_id for an open job, or take another goal.",
-    "needs_check": "Every job is done. Call take_job with check=true for the second check.",
-    "not_built": "Jobs are still open. Call take_job without check.",
+    "step_waits": "The free steps wait for the steps in `for`. Take another goal, or wait for them.",
+    "done": "This is already done. Omit job_id for an open step, or take another goal.",
+    "needs_check": "Every step is done. Call take_job with check=true for the second check.",
+    "not_built": "Steps are still open. Call take_job without check.",
 }
 
 
 async def _job_id(value: str) -> str:
-    """A job can be named by its number too."""
+    """A step can be named by its number too."""
     if is_uuid(value):
         return value
     return (await resolve_task_scope(arc_todo_client, value))["task_id"]
@@ -346,8 +358,8 @@ async def _job_id(value: str) -> str:
 @register_tool(
     key="take_job",
     group="goals",
-    display_name="Take job",
-    description="Call before working on a goal: holds one job (or the second check) for you.",
+    display_name="Take step",
+    description="Call before working on a goal: holds one step (or the second check) for you.",
     sort_order=39,
     input_model=TakeJobInput,
 )
@@ -371,6 +383,7 @@ async def take_job(input: TakeJobInput) -> str:
         return arc_todo_client.format_result({**taken, "why": why})
 
     taken["limits"] = goal.get("limits") or []
+    _cut((taken.get("job") or {}).get("card"), OLD_TEXT_LIMIT)
     notes = sorted(taken.get("notes") or [], key=lambda n: n.get("createdAt") or "")[-3:]
     taken["notes"] = notes
     if taken.get("check"):
@@ -389,7 +402,7 @@ async def take_job(input: TakeJobInput) -> str:
 @register_tool(
     key="report_job",
     group="goals",
-    display_name="Report job",
+    display_name="Report step",
     description="Call after each step (not each command), and when waiting, stuck or done.",
     sort_order=40,
     input_model=ReportJobInput,
