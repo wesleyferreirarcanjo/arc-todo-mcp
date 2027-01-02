@@ -52,12 +52,13 @@ async def _save(*items):
 async def test_list_gives_short_ideas_and_the_refused(api):
     api.get(BASE).mock(return_value=Response(200, json={"items": [{
         "id": IDEA, "title": "Streaks", "summary": "", "counts": {"for": 1},
-        "page": {"blocks": []}, "working_agent": "Codex",
+        "page": {"blocks": []}, "working_agent": "Codex", "comment_waits": True,
     }]}))
     refused = [{"title": "Badges", "reason": "Childish"}]
     api.get(f"{BASE}/refused").mock(return_value=Response(200, json={"items": refused}))
     assert json.loads(await list_ideas(ListIdeasInput(project="arc"))) == {
-        "ideas": [{"id": IDEA, "url": f"/ideas/{IDEA}", "title": "Streaks", "counts": {"for": 1}}],
+        "ideas": [{"id": IDEA, "url": f"/ideas/{IDEA}", "title": "Streaks", "counts": {"for": 1},
+                   "comment_waits": True}],
         "refused": refused,
     }
 

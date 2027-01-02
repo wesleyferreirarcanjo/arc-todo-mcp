@@ -77,6 +77,7 @@ async def list_ideas(input: ListIdeasInput) -> str:
                     "title": idea["title"],
                     "summary": idea["summary"],
                     "counts": idea["counts"],
+                    "comment_waits": idea.get("comment_waits") or None,
                 })
                 for idea in ideas["items"]
             ],
