@@ -53,11 +53,11 @@ async def test_new_page_resolves_goal_ids_and_returns_the_link(caller_auth):
     }))
     route = respx.post(URL).mock(return_value=Response(201, json={"id": PAGE, "revision": 1}))
     out = await save_discussion(SaveDiscussionInput(
-        **IDS, title="Plan", blocks=BLOCKS, goal_ids=["arc-1325"], system="Calendar",
+        **IDS, title="Plan", blocks=BLOCKS, goal_ids=["arc-1325"], idea_ids=[GOAL], system="Calendar",
     ))
     assert json.loads(out) == {"id": PAGE, "url": LINK, "revision": 1}
     assert json.loads(route.calls.last.request.content) == {
-        "title": "Plan", "blocks": BLOCKS, "goal_ids": [GOAL], "system": "Calendar",
+        "title": "Plan", "blocks": BLOCKS, "goal_ids": [GOAL], "idea_ids": [GOAL], "system": "Calendar",
     }
 
 

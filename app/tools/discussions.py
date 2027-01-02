@@ -47,6 +47,7 @@ class SaveDiscussionInput(CallerTokenInput):
         max_length=100,
         description="Goals the page plans.",
     )
+    idea_ids: list[str] | None = Field(default=None, max_length=20, description="Ideas it asks about.")
     system: str | None = Field(
         default=None, max_length=200, description="System it plans."
     )
@@ -112,6 +113,8 @@ async def save_discussion(input: SaveDiscussionInput) -> str:
             (await resolve_task_scope(arc_todo_client, goal))["task_id"]
             for goal in input.goal_ids
         ]
+    if input.idea_ids is not None:
+        body["idea_ids"] = input.idea_ids
     if input.system is not None:
         body["system"] = input.system
     if input.follows:
