@@ -1100,7 +1100,9 @@ class UpdateProjectQaInfoInput(GetProjectQaInfoInput, extra="forbid"):
 
 GoalStage = Literal["backlog", "discuss", "ready", "running", "done"]
 GoalPlace = Literal["new", "next", "later", "dropped"]
-GoalKind = Literal["goal", "bug"]
+GoalKind = Literal[
+    "goal", "bug", "module", "feature", "improvement", "design", "rewrite", "upkeep"
+]
 GOAL_PROJECT_DESCRIPTION = "Acronym, slug or name."
 
 

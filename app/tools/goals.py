@@ -161,6 +161,7 @@ async def list_goals(input: ListGoalsInput) -> str:
             "stage": goal.get("stage"),
             "place": goal.get("place"),
             "size": goal.get("size"),
+            "kind": goal.get("kind") if goal.get("kind") != "goal" else None,
             "system": systems.get(goal.get("systemId"), goal.get("systemId")),
             "need": {"kind": need["kind"], "question": need["question"]} if need else None,
             "waitsFor": goal.get("waitsFor"),

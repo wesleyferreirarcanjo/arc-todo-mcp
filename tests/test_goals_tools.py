@@ -528,3 +528,48 @@ async def test_ask_person_sends_the_question_as_an_agent(api):
     assert _sent(route) == {"kind": "approve", "body": body, "agent": "Claude"}
     assert route.calls[0].request.headers["x-arc-source"] == "mcp"
     assert json.loads(result)["state"] == "open"
+
+
+@pytest.mark.asyncio
+async def test_save_goals_passes_the_kind_through(api):
+    create = api.post(f"{BASE}/goals").mock(return_value=Response(201, json={"items": []}))
+
+    await save_goals(SaveGoalsInput(project="arc", items=[{"title": "New one", "kind": "rewrite"}]))
+
+    assert _sent(create)["items"][0]["kind"] == "rewrite"
+
+
+@pytest.mark.asyncio
+async def test_list_goals_filters_by_kind_and_leaves_out_no_kind(api):
+    base = {"title": "A", "projectId": PROJECT}
+    route = api.get("http://api.test/goals").mock(
+        return_value=Response(
+            200,
+            json={
+                "items": [
+                    {**base, "displayId": "#arc-12", "kind": "upkeep"},
+                    {**base, "displayId": "#arc-13", "kind": "goal"},
+                    {**base, "displayId": "#arc-14"},
+                ]
+            },
+        )
+    )
+
+    rows = json.loads(await list_goals(ListGoalsInput(kind="design")))["goals"]
+
+    assert route.calls[0].request.url.params["kind"] == "design"
+    assert [row.get("kind") for row in rows] == ["upkeep", None, None]
+    assert all("kind" not in row for row in rows[1:])
+
+
+@pytest.mark.parametrize(
+    "model,extra",
+    [
+        (ListGoalsInput, {"kind": "chore"}),
+        (StartGoalsInput, {"kind": "chore"}),
+        (SaveGoalsInput, {"project": "arc", "items": [{"title": "A", "kind": "chore"}]}),
+    ],
+)
+def test_an_unknown_kind_is_refused(model, extra):
+    with pytest.raises(ValueError, match="kind"):
+        model(**extra)
