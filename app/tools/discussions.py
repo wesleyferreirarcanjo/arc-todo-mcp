@@ -47,6 +47,7 @@ class SaveDiscussionInput(CallerTokenInput):
         max_length=100,
         description="Goals the page plans.",
     )
+    idea_ids: list[str] | None = Field(default=None, max_length=20, description="Ideas it asks about.")
     system: str | None = Field(
         default=None, max_length=200, description="System it plans."
     )
@@ -77,15 +78,19 @@ def _url(discussion_id: str, org_id: str, project_id: str) -> str:
     display_name="Save discussion page",
     description=(
         "Show a plan as a page a person answers. Returns {id, url, revision}; url is a path on "
-        "the Arc Todo web app. Each block has a stable id, kind, title?: text{text}; "
+        "the Arc Todo web app. Each block has a stable id, kind, title?, when?: text{text}; "
         "steps{steps:[{id,title,what?,gets?,built?}]}; choice{question,why?,"
         "options:[{id,label,what?,recommended?,html? | design_page_id?,design_board_id?}]}; compare{question?,options:[...+good[],bad[]]}; "
+        "several{like choice, any recommended}; amount{question,why?,min,max,step,suggested?,unit?,"
+        "results?:[{id,label,per,plus?,unit?,when?}]} (result = amount*per+plus); "
         "flow{nodes:[{id,label,when?}],edges:[{from,to,label?,when?}]}; "
         "lanes{lanes:[{id,label,when?,items:[{id,label,state?,when?}]}],summary?:[{text,when?}]} "
         "(state: working|waits|needs_you|done); table{columns[],rows[][]}; "
         "picture{evidence_id | design_page_id, design_board_id?}; sketch{html}; note{}. html is drawn "
         "in the project's look. when = "
-        "{choiceBlockId:[optionId]}. At most one recommended option per block. No other fields. "
+        "{questionBlockId:[optionId]} names an earlier choice, compare or several (flow/lanes "
+        "parts: a later one too), never amount. several answer [] = none of these. At most one "
+        "recommended in choice/compare. No other fields. "
         "Answers survive new revisions; a changed question is marked stale. "
         "On a 409 read again, then redo."
     ),
@@ -108,6 +113,8 @@ async def save_discussion(input: SaveDiscussionInput) -> str:
             (await resolve_task_scope(arc_todo_client, goal))["task_id"]
             for goal in input.goal_ids
         ]
+    if input.idea_ids is not None:
+        body["idea_ids"] = input.idea_ids
     if input.system is not None:
         body["system"] = input.system
     if input.follows:
@@ -133,9 +140,9 @@ async def save_discussion(input: SaveDiscussionInput) -> str:
     group="tasks",
     display_name="Get discussion answers",
     description=(
-        "Read a discussion page: the person's answers in words, the questions still open and "
-        "the answers gone stale. pages lists every page of a longer discussion; changed = edited "
-        "after the newest page. Pass include=\"blocks\" to also read the page before changing it."
+        "Read a discussion page: answers in words, open questions, stale answers. "
+        "pages lists every page of a longer discussion; changed = edited "
+        "after the newest page. include=\"blocks\" also reads the page, to change it."
     ),
     sort_order=391,
     input_model=GetDiscussionInput,

@@ -341,6 +341,18 @@ async def test_take_job_sends_the_mcp_caller_and_answers_the_work(api):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("check", [False, True])
+async def test_take_job_passes_the_signal_key_on_with_the_run_id(api, check):
+    _goal_read(api, limits=[])
+    taken = {**TAKEN, "check": check, "run_id": RUN, "signal": "signal-key"}
+    api.post(f"{BASE}/goals/{GOAL}/take").mock(return_value=Response(200, json=taken))
+
+    answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12", check=check)))
+
+    assert (answer["run_id"], answer["signal"]) == (RUN, "signal-key")
+
+
+@pytest.mark.asyncio
 async def test_take_job_with_a_note_says_where_to_continue_and_keeps_three_notes(api):
     _goal_read(api, limits=[])
     notes = [{"id": str(n), "createdAt": f"2026-01-0{n}", "kind": "handoff"} for n in (4, 2, 1, 3)]
@@ -377,6 +389,7 @@ async def test_take_job_with_nothing_to_take_says_why_and_what_to_do(api):
     answer = json.loads(await take_job(TakeJobInput(goal_id="#arc-12")))
 
     assert answer["none"] == "all_held" and answer["holder"] == "codex"
+    assert "run_id" not in answer and "signal" not in answer
     assert "Take another goal, or stop." in answer["why"]
 
 

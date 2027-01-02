@@ -53,11 +53,11 @@ async def test_new_page_resolves_goal_ids_and_returns_the_link(caller_auth):
     }))
     route = respx.post(URL).mock(return_value=Response(201, json={"id": PAGE, "revision": 1}))
     out = await save_discussion(SaveDiscussionInput(
-        **IDS, title="Plan", blocks=BLOCKS, goal_ids=["arc-1325"], system="Calendar",
+        **IDS, title="Plan", blocks=BLOCKS, goal_ids=["arc-1325"], idea_ids=[GOAL], system="Calendar",
     ))
     assert json.loads(out) == {"id": PAGE, "url": LINK, "revision": 1}
     assert json.loads(route.calls.last.request.content) == {
-        "title": "Plan", "blocks": BLOCKS, "goal_ids": [GOAL], "system": "Calendar",
+        "title": "Plan", "blocks": BLOCKS, "goal_ids": [GOAL], "idea_ids": [GOAL], "system": "Calendar",
     }
 
 
@@ -116,3 +116,34 @@ async def test_read_gives_words_and_blocks_only_on_request(caller_auth):
     }
     full = json.loads(await get_discussion(GetDiscussionInput(discussion_id=PAGE, include="blocks")))
     assert full["blocks"] == BLOCKS
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_follow_up_several_and_amount_pass_unchanged(caller_auth):
+    _point_client()
+    options = [{"id": "send", "label": "Send"}, {"id": "skip", "label": "Skip"}]
+    blocks = [
+        {"id": "missed", "kind": "choice", "question": "Missed?", "options": options},
+        {"id": "late", "kind": "several", "question": "How late?", "options": options,
+         "when": {"missed": ["send"]}},
+        {"id": "posts", "kind": "amount", "question": "Posts?", "min": 0, "max": 100, "step": 1,
+         "results": [{"id": "cost", "label": "Cost", "per": 2, "unit": "R$"}]},
+    ]
+    route = respx.post(URL).mock(return_value=Response(201, json={"id": PAGE, "revision": 1}))
+    await save_discussion(SaveDiscussionInput(**IDS, title="Plan", blocks=blocks))
+    assert json.loads(route.calls.last.request.content)["blocks"] == blocks
+
+    summary = {"answers": [
+        {"block_id": "late", "question": "How late?", "answer": "Send",
+         "picked": [{"option_id": "send", "label": "Send", "recommended": False}],
+         "not_chosen": ["Skip"]},
+        {"block_id": "posts", "question": "Posts?", "answer": "30", "amount": 30,
+         "results": ["Cost: 60 R$"]},
+    ]}
+    respx.get(f"http://api.test/discussions/{PAGE}").mock(return_value=Response(200, json={
+        "id": PAGE, "organization_id": ORG, "project_id": PROJECT, "title": "Plan",
+        "revision": 1, "state": "answered", "task_ids": [], "summary": summary,
+    }))
+    out = json.loads(await get_discussion(GetDiscussionInput(discussion_id=PAGE)))
+    assert out["answers"] == summary["answers"]
