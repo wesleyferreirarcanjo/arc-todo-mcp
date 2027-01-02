@@ -202,9 +202,9 @@ async def get_goal(input: GetGoalInput) -> str:
     group="goals",
     display_name="Save goals",
     description=(
-        "Create goals, or change those sent with an id: fields replace, but lines and jobs only add, never remove or reset. "
-        "A goal is one whole module; its jobs are the steps. Steps without `after` between them run side by side; "
-        "`agents` is how many work at once. An existing job title sent with after/touches updates only those."
+        "Create goals, or change those with an id: fields replace, lines and jobs only add, never remove or reset. "
+        "A goal is one whole module; its jobs are the steps, side by side unless `after` orders them. "
+        "`agents` work at once. An existing job title updates only its after/touches/rules."
     ),
     sort_order=37,
     input_model=SaveGoalsInput,
@@ -342,6 +342,7 @@ NOTHING_TO_TAKE = {
     "built_by_you": f"You built part of this goal, so another agent must check it. {_MOVE_ON}",
     "stopped": f"The person stopped this goal, so do not work on it. {_MOVE_ON}",
     "not_ready": f"This goal is not Ready yet, so leave it. {_MOVE_ON}",
+    "rule_held": "Another goal, in `for`, is changing a rule the free steps need. Take another goal, or wait.",
     "step_waits": "The free steps wait for the steps in `for`. Take another goal, or wait for them.",
     "done": "This is already done. Omit job_id for an open step, or take another goal.",
     "needs_check": "Every step is done. Call take_job with check=true for the second check.",
@@ -393,6 +394,8 @@ async def take_job(input: TakeJobInput) -> str:
             "Check each line. Send report_job with this job_id, one proof per call, then state done. "
             "A false line: state stuck with a reason."
         )
+        if any(note.get("state") == "unchecked" for note in taken.get("learned") or []):
+            taken["do"] += " Judge each unchecked note in `learned` with `checked` before done."
     elif notes:
         step_at = (taken.get("job") or {}).get("stepAt")
         where = "Read the last note and continue" if step_at is None else f"Continue from step {step_at + 1}"

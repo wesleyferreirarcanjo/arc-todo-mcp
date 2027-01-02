@@ -1129,6 +1129,7 @@ class GoalJobItem(BaseModel, extra="forbid"):
         default=None, description="Titles or numbers of this goal's steps it waits for."
     )
     touches: list[str] | None = Field(default=None, description="Parts it changes.")
+    rules: list[str] | None = Field(default=None, description="Rule ids to change.")
 
 
 class GoalItem(BaseModel, extra="forbid"):
@@ -1144,6 +1145,9 @@ class GoalItem(BaseModel, extra="forbid"):
     lines: list[str] | None = Field(default=None, description='"Done when" lines.')
     limits: list[str] | None = None
     jobs: list[GoalJobItem] | None = Field(default=None, description="The steps.")
+    agreement: list[dict[str, str]] | None = Field(
+        default=None, description="{text, owner: person|lead|step}; replaces."
+    )
     agents: int | None = Field(default=None, ge=1, le=100, description="Agents working at once.")
     after: list[str] | None = Field(default=None, description="Numbers of goals it waits for.")
     touches: list[str] | None = None
@@ -1271,6 +1275,10 @@ class ReportJobInput(CallerTokenInput):
     proof: GoalProofItem | None = None
     note: HandoffNoteItem | None = None
     commit: str | None = Field(default=None, description="Needed to finish a coding job.")
+    learned: list[dict[str, str]] | None = Field(
+        default=None, description="Rules {op: add|change|remove, rule, page, code, before, text, proof}"
+    )
+    checked: list[dict[str, Any]] | None = Field(default=None, description="{id, ok, why}")
 
     @model_validator(mode="after")
     def state_has_its_evidence(self):

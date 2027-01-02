@@ -398,6 +398,7 @@ async def test_take_job_with_nothing_to_take_says_why_and_what_to_do(api):
     "reason, next_step",
     [
         ("stopped", "Take another goal, or stop."),
+        ("rule_held", "Take another goal, or wait."),
         ("not_ready", "Take another goal, or stop."),
         ("done", "Omit job_id"),
         ("needs_check", "check=true"),
@@ -586,3 +587,25 @@ async def test_list_goals_filters_by_kind_and_leaves_out_no_kind(api):
 def test_an_unknown_kind_is_refused(model, extra):
     with pytest.raises(ValueError, match="kind"):
         model(**extra)
+
+
+@pytest.mark.asyncio
+async def test_agreement_rules_learned_and_verdicts_are_sent_as_given(api):
+    create = api.post(f"{BASE}/goals").mock(
+        return_value=Response(201, json=[{"displayId": "#arc-12", "title": "T"}])
+    )
+    report = api.post(f"{BASE}/goals/{GOAL}/report").mock(return_value=Response(204))
+    agreement = [{"text": "Names", "owner": "Api"}, {"text": "Order"}]
+    await save_goals(SaveGoalsInput(project="arc", items=[
+        {"title": "T", "jobs": [{"title": "Api", "rules": ["BR-A-1"]}], "agreement": agreement}
+    ]))
+    sent = _sent(create)["items"][0]
+    assert sent["agreement"] == agreement and sent["jobs"][0]["rules"] == ["BR-A-1"]
+
+    learned = [{"op": "change", "rule": "BR-A-1", "before": "a", "text": "b", "proof": "c"}]
+    checked = [{"id": "n", "ok": False, "why": "no"}]
+    await report_job(ReportJobInput(
+        goal_id="#arc-12", job_id=JOB, run_id=RUN, state="working", learned=learned, checked=checked
+    ))
+    body = _sent(report)
+    assert body["learned"] == learned and body["checked"] == checked
