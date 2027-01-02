@@ -682,6 +682,7 @@ class CreateProjectWireframeInput(ListProjectWireframesInput):
         description="Inline CSS/JS; may hold #page- sections. Omit for a two-screen starter.",
     )
     goal_id: str | None = Field(default=None, max_length=50)
+    idea_id: UUID | None = None
 
 
 class WireframeEdit(BaseModel):
@@ -767,6 +768,7 @@ class DesignPageMembership(DesignProjectInput, extra="forbid"):
 
 class CreateDesignPageInput(DesignPageMembership):
     name: DesignName
+    idea_id: UUID | None = None
 
 
 class ListDesignPagesInput(DesignPageMembership):

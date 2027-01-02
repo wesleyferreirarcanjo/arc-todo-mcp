@@ -1230,6 +1230,8 @@ async def create_project_wireframe(input: CreateProjectWireframeInput) -> str:
     body: dict[str, Any] = {"title": input.title}
     if input.html is not None:
         body["html"] = input.html
+    if input.idea_id is not None:
+        body["idea_id"] = str(input.idea_id)
     data = await arc_todo_client.request(
         "POST",
         _wireframes_collection_path(input.organization_id, input.project_id),
